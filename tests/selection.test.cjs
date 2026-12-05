@@ -53,7 +53,6 @@ async function main() {
   console.log('PASS: timed start, no reset from reroll/reload, no selection after expiry, wait for duration then play');
 
   const evening = setup('2026-11-09T10:00:00Z');
-  evening.run('for (let i=0;i<500;i++) tapRestUnlock()');
   evening.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";');
   await evening.run('loadDurations()');
   assert.equal(evening.run('startQuest()'), true, '19:00 JST starts the interval');
@@ -69,18 +68,13 @@ async function main() {
   assert.equal(waitingReload.run('playAfterInterval()'), false);
   waitingReload.advance(1000);
   waitingReload.run('tick()');
-  assert.equal(waitingReload.nodes.get('playAfterInterval').disabled, true);
   assert.equal(waitingReload.get('quest.phase'), 'waiting', 'Nothing autoplays at the end of the interval');
-  waitingReload.run('for (let i=0;i<499;i++) tapRestUnlock()');
-  assert.equal(waitingReload.run('playAfterInterval()'), false, '499 taps still block playback');
-  waitingReload.run('tapRestUnlock();tick()');
-  assert.equal(waitingReload.nodes.get('playAfterInterval').disabled, false);
+  assert.equal(waitingReload.nodes.get('playAfterInterval').disabled, false, 'No tap requirement after the evening interval');
   assert.equal(waitingReload.run('resumeQuest=()=>{};playAfterInterval()'), true);
   assert.equal(waitingReload.get('quest.phase'), 'running');
   assert.deepEqual(waitingReload.get('quest.items.map(v=>v.id)'), ['aaaaaaaaaaa']);
 
   const afterSelection = setup('2026-11-09T11:29:45Z');
-  afterSelection.run('for (let i=0;i<500;i++) tapRestUnlock()');
   afterSelection.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";');
   await afterSelection.run('loadDurations()');
   afterSelection.advance(10000);
@@ -93,8 +87,7 @@ async function main() {
   afterSelection.advance(15000);
   afterSelection.run('tick()');
   assert.equal(afterSelection.nodes.get('app').inert, false);
-  assert.equal(afterSelection.nodes.get('restTapPanel').hidden, false);
-  assert.equal(afterSelection.run('playAfterInterval()'), false, 'The queue stays locked after overlapping waits');
+  assert.equal(afterSelection.run('resumeQuest=()=>{};playAfterInterval()'), true, 'Both waits end without an extra unlock');
 
   const preset = setup('2026-11-09T10:00:00Z');
   assert.equal(preset.run('resumeQuest=()=>{};playPreset("80mAjV1XUUc")'), true);

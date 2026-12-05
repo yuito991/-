@@ -122,7 +122,7 @@ async page => {
   await page.reload({ waitUntil: 'domcontentloaded' });
   check(await page.locator('#restScreen').isVisible(), 'Rest survives reload');
   await page.clock.runFor(60000);
-  check(await page.locator('#restScreen').isHidden() && await page.locator('#restTapPanel').isHidden(), 'Daytime focus rest ends without a tap challenge');
+  check(await page.locator('#restScreen').isHidden() && await page.locator('#resumeQuest').isEnabled(), 'Focus rest ends without a tap challenge');
   check(await page.locator('iframe').count() === 0, 'No autoplay after rest');
   await page.locator('#resumeQuest').click();
   await page.locator('#pauseQuest').waitFor();
@@ -151,34 +151,16 @@ async page => {
   check(await page.locator('#restScreen').isVisible(), 'Daily rest survives reload');
   await page.clock.setSystemTime(new Date('2026-11-09T11:35:00Z'));
   await page.clock.runFor(1000);
-  check(await page.locator('#restScreen').isHidden() && await page.locator('#restTapPanel').isHidden(), 'Presets are available again at 20:35');
+  check(await page.locator('#restScreen').isHidden() && await page.locator('#resumeQuest').isEnabled(), 'Presets are available again at 20:35');
   check(await page.locator('iframe').count() === 0 && await checkpoint() === dailyCheckpoint, 'Rest expiry does not autoplay or reset progress');
   await page.locator('#resumeQuest').click();
   await page.locator('#pauseQuest').waitFor();
   await page.locator('#backToPresets').click();
-  check(await page.locator('#restTapButton').isVisible() && await page.locator('#planning').isHidden(), 'Only normal selection remains locked after the daily rest');
-  check(await page.locator('#presetPanel').isVisible(), 'Presets stay accessible alongside the tap challenge');
-  await page.screenshot({ path: 'output/playwright/quest-mobile-tap-unlock.png' });
-  await page.locator('#restTapButton').evaluate(button => {
-    for (let i = 0; i < 499; i++) button.click();
-  });
-  check(await page.locator('#restTapCount').innerText() === '499 / 500', '499 taps do not unlock');
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  check(await page.locator('#restTapCount').innerText() === '499 / 500', 'Reload keeps the tap count');
-  await page.locator('#restTapButton').click();
-  check(await page.locator('#restTapPanel').isHidden() && await page.locator('#startQuest').isEnabled(), 'The 500th tap unlocks normal selection');
-  await page.clock.setSystemTime(new Date('2026-11-11T02:59:58Z'));
-  await page.clock.runFor(1000);
-  check(await page.locator('#restTapPanel').isVisible(), 'Before noon, an unfinished lock still applies');
-  await page.clock.setSystemTime(new Date('2026-11-11T03:00:00Z'));
-  await page.clock.runFor(1000);
-  check(await page.locator('#restTapPanel').isHidden() && await page.locator('#startQuest').isEnabled(), 'Noon releases the lock without taps');
+  check(await page.locator('#planning').isVisible() && await page.locator('#startQuest').isEnabled(), 'The daily rest no longer requires an unlock');
+  check(await page.locator('#restTapButton').count() === 0, 'Tap unlock control was removed');
   await page.clock.setSystemTime(new Date('2026-11-11T10:00:00Z'));
   await page.clock.runFor(1000);
-  check(await page.locator('#restTapCount').innerText() === '0 / 500' && await page.locator('#planning').isHidden(), '19:00 creates a new lock');
-  await page.locator('#restTapButton').evaluate(button => {
-    for (let i = 0; i < 500; i++) button.click();
-  });
+  check(await page.locator('#planning').isVisible() && await page.locator('#startQuest').isEnabled(), '19:00 permits selection without taps');
   await page.locator('#startQuest').click();
   await page.locator('#grid .thumb-btn[data-select="' + first + '"]').click();
   await page.locator('#playSelection').click();
@@ -190,14 +172,10 @@ async page => {
   check(await page.locator('#playAfterInterval').isDisabled(), 'Reload does not skip the interval');
   await page.clock.setSystemTime(new Date(playAt));
   await page.clock.runFor(1000);
-  check(await page.locator('#restTapButton').isVisible() && await page.locator('#playAfterInterval').isDisabled(), 'Completed interval requires taps before playback');
-  await page.locator('#restTapButton').evaluate(button => {
-    for (let i = 0; i < 500; i++) button.click();
-  });
   check(await page.locator('#playAfterInterval').isEnabled() && await page.locator('iframe').count() === 0, 'Ready after five minutes, without autoplay');
   await page.locator('#playAfterInterval').click();
   await page.locator('#pauseQuest').waitFor();
   check(await page.locator('#intervalPanel').isHidden(), 'Manual play after the interval');
   check(dataApiCalls === 0, 'Preset selection and playback do not call the Data API');
-  console.log('PASS browser: noon auto-unlock, 19:00 re-lock, presets and evening interval');
+  console.log('PASS browser: no tap gate, preserved rest, cooldown and evening interval');
 }
