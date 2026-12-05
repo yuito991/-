@@ -235,61 +235,6 @@ async function main() {
   assert.ok(app.saved.has(KEY));
   console.log('PASS: selection, duration API, seeking/resume, next button, automatic advance, duplicate ends, cooldown, expiry');
 }
-async function testDailyRest() {
-  const previousTapLock = new Map([['fischersRestUnlockV1', JSON.stringify({
-    version: 2, unlockedThrough: 0, pendingUntil: Date.parse('2026-11-09T10:00:00Z'), taps: 250
-  })]]);
-  const daily = boot(previousTapLock, '2026-11-09T11:29:59Z');
-  assert.equal(daily.run('isRestDue()'), false);
-  daily.run(`startPlayback([{...PRESET_VIDEOS.get('80mAjV1XUUc')}]);
-    playerReady=true;hasPlayed=true;
-    player={getVideoData(){return {video_id:'80mAjV1XUUc'};},getCurrentTime(){return 92;},destroy(){}};
-  `);
-  daily.advance(1000);
-  daily.run('tick()');
-  assert.equal(daily.run('isRestDue()'), true, '20:30 JST starts rest');
-  assert.equal(daily.nodes.get('restScreen').hidden, false);
-  assert.equal(daily.nodes.get('restRemaining').textContent, '05:00');
-  assert.equal(daily.nodes.get('app').inert, true);
-  assert.equal(daily.get('player'), null);
-  assert.equal(daily.get('quest.checkpoint'), 92);
-  const resumed = boot(new Map(daily.saved), '2026-11-09T11:34:59Z');
-  assert.equal(resumed.nodes.get('restRemaining').textContent, '00:01', 'Reload does not restart the countdown');
-  await resumed.run('resumeQuest()');
-  assert.equal(resumed.get('playerAPI'), null, 'No embedded player is started');
-  resumed.advance(1000);
-  resumed.run('tick()');
-  assert.equal(resumed.nodes.get('restScreen').hidden, true);
-  assert.equal(resumed.nodes.get('app').inert, false);
-  assert.equal(resumed.nodes.get('watchArea').hidden, false, 'The queue can resume at 20:35 without tapping');
-  assert.equal(resumed.get('player'), null, 'The end of rest does not autoplay');
-  assert.equal(resumed.get('quest.checkpoint'), 92);
-  const eveningReload = boot(new Map(resumed.saved), '2026-11-09T11:36:00Z');
-  assert.equal(eveningReload.nodes.get('watchArea').hidden, false, 'Old tap state is ignored after reload');
-
-  const nextDay = boot(new Map(), '2026-11-10T11:31:00Z');
-  assert.equal(nextDay.run('playPreset("80mAjV1XUUc")'), false, 'Daily rest also blocks presets on a fresh visit');
-  nextDay.advance(240000);
-  nextDay.run('tick()');
-  assert.equal(nextDay.run('playPreset("80mAjV1XUUc")'), true, 'Presets can play after the rest without taps');
-  nextDay.run('backToPresets()');
-  assert.equal(nextDay.nodes.get('planning').hidden, false);
-
-  const schedule = restAt => new Map([['fischersFocusScheduleV1', JSON.stringify({
-    focusAt: Date.parse('2026-11-09T11:29:00Z'), restAt: Date.parse(restAt)
-  })]]);
-  const shortFocusRest = boot(schedule('2026-11-09T11:31:00Z'), '2026-11-09T11:32:00Z');
-  assert.equal(shortFocusRest.get('focusSchedule'), null);
-  assert.equal(shortFocusRest.nodes.get('restRemaining').textContent, '03:00', 'Daily rest outlasts a shorter focus rest');
-  const longFocusRest = boot(schedule('2026-11-09T11:37:00Z'), '2026-11-09T11:35:00Z');
-  assert.equal(longFocusRest.nodes.get('restRemaining').textContent, '02:00', 'Longer focus rest still applies after the daily window');
-  const overnightFocusRest = boot(schedule('2026-11-09T15:01:00Z'), '2026-11-09T15:00:00Z');
-  assert.equal(overnightFocusRest.nodes.get('restRemaining').textContent, '01:00', 'Midnight does not shorten rest still in progress');
-  overnightFocusRest.advance(60000);
-  overnightFocusRest.run('tick()');
-  assert.equal(overnightFocusRest.run('isRestDue()'), false, 'An overnight focus rest ends normally');
-  console.log('PASS: daily rest, checkpoint preservation, overlap and resume without the old tap lock');
-}
 function testEveningPlayback() {
   const evening = boot(new Map(), '2026-11-09T09:59:59Z');
   evening.run(`resumeQuest=()=>{};startPlayback([{...PRESET_VIDEOS.get('80mAjV1XUUc')}]);
@@ -298,15 +243,31 @@ function testEveningPlayback() {
   `);
   evening.advance(1000);
   evening.run('tick()');
-  assert.equal(evening.nodes.get('watchArea').hidden, false, '19:00 no longer interrupts playback');
-  assert.equal(evening.run('currentVideoMatches()'), true);
+  assert.equal(evening.run('currentVideoMatches()'), true, '19:00 does not interrupt playback');
+
+  evening.advance(90 * 60000);
+  evening.run('tick()');
+  assert.equal(evening.run('currentVideoMatches()'), true, '20:30 does not interrupt playback');
+  assert.equal(evening.nodes.get('restScreen').hidden, true);
   assert.equal(evening.get('quest.checkpoint'), 45);
 
-  const morning = boot(new Map(evening.saved), '2026-11-10T02:59:59Z');
-  assert.equal(morning.nodes.get('watchArea').hidden, false, 'Morning access is no longer locked');
-  assert.equal(morning.get('player'), null, 'Reload does not autoplay');
-  assert.equal(morning.get('quest.checkpoint'), 45);
-  console.log('PASS: 19:00 does not interrupt playback and the morning is not locked');
+  const at2032 = '2026-11-09T11:32:00Z';
+  const reload = boot(new Map(evening.saved), at2032);
+  assert.equal(reload.nodes.get('watchArea').hidden, false, 'Reload in the old rest window permits playback');
+  assert.equal(reload.get('quest.checkpoint'), 45);
+  assert.equal(reload.get('player'), null, 'Reload does not autoplay');
+
+  const scheduled = new Map(evening.saved);
+  scheduled.set('fischersFocusScheduleV1', JSON.stringify({
+    focusAt: Date.parse('2026-11-09T11:30:00Z'), restAt: Date.parse('2026-11-09T11:36:00Z')
+  }));
+  const manualRest = boot(scheduled, at2032);
+  assert.equal(manualRest.nodes.get('restRemaining').textContent, '04:00');
+  manualRest.advance(180000);
+  manualRest.run('tick()');
+  assert.equal(manualRest.nodes.get('restScreen').hidden, false, '20:35 does not release a user-scheduled rest');
+
+  console.log('PASS: no fixed evening interruption, preserved checkpoint and independent focus rest');
 }
 module.exports = { boot, fixtures };
-if (require.main === module) main().then(testDailyRest).then(testEveningPlayback).catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().then(testEveningPlayback).catch(error => { console.error(error); process.exitCode = 1; });

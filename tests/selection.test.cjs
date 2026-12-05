@@ -53,46 +53,27 @@ async function main() {
   console.log('PASS: timed start, no reset from reroll/reload, no selection after expiry, wait for duration then play');
 
   const evening = setup('2026-11-09T10:00:00Z');
-  evening.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";');
+  evening.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{};');
   await evening.run('loadDurations()');
-  assert.equal(evening.run('startQuest()'), true, '19:00 JST starts the interval');
-  assert.equal(evening.get('quest.phase'), 'waiting');
-  assert.equal(evening.nodes.get('intervalRemaining').textContent, '05:00');
-  assert.equal(evening.nodes.get('playAfterInterval').disabled, true);
-  assert.equal(evening.run('playAfterInterval()'), false);
-  assert.equal(evening.get('playerAPI'), null);
-  const waitDeadline = evening.get('quest.playAfter');
-  const waitingReload = boot(new Map(evening.saved), '2026-11-09T10:04:59Z');
-  assert.equal(waitingReload.get('quest.playAfter'), waitDeadline, 'Reload preserves the playback deadline');
-  assert.equal(waitingReload.nodes.get('intervalRemaining').textContent, '00:01');
-  assert.equal(waitingReload.run('playAfterInterval()'), false);
-  waitingReload.advance(1000);
-  waitingReload.run('tick()');
-  assert.equal(waitingReload.get('quest.phase'), 'waiting', 'Nothing autoplays at the end of the interval');
-  assert.equal(waitingReload.nodes.get('playAfterInterval').disabled, false, 'No tap requirement after the evening interval');
-  assert.equal(waitingReload.run('resumeQuest=()=>{};playAfterInterval()'), true);
+  assert.equal(evening.run('startQuest()'), true);
+  assert.equal(evening.get('quest.phase'), 'running', '19:00 JST does not add a playback delay');
+
+  const oldState = new Map(evening.saved);
+  oldState.set(KEY, JSON.stringify({ ...evening.get('quest'), phase: 'waiting', playAfter: Date.parse('2026-11-09T10:05:00Z') }));
+  const waitingReload = boot(oldState, '2026-11-09T10:01:00Z');
   assert.equal(waitingReload.get('quest.phase'), 'running');
   assert.deepEqual(waitingReload.get('quest.items.map(v=>v.id)'), ['aaaaaaaaaaa']);
+  assert.equal(waitingReload.nodes.get('watchArea').hidden, false, 'Previously waiting videos can start immediately');
+  assert.equal(waitingReload.get('playerAPI'), null, 'Reloading a previously waiting queue does not autoplay');
 
-  const afterSelection = setup('2026-11-09T11:29:45Z');
-  afterSelection.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";');
+  const afterSelection = setup('2026-11-09T11:31:00Z');
+  afterSelection.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{};');
   await afterSelection.run('loadDurations()');
   afterSelection.advance(10000);
   afterSelection.run('tick()');
-  assert.equal(afterSelection.get('quest.phase'), 'waiting', 'Selection timeout also applies the evening interval');
-  afterSelection.advance(300000);
-  afterSelection.run('tick()');
-  assert.equal(afterSelection.run('playAfterInterval()'), false, 'The evening interval cannot bypass the daily rest');
-  assert.equal(afterSelection.nodes.get('app').inert, true);
-  afterSelection.advance(15000);
-  afterSelection.run('tick()');
+  assert.equal(afterSelection.get('quest.phase'), 'running', 'Selection timeout plays normally in the former rest window');
   assert.equal(afterSelection.nodes.get('app').inert, false);
-  assert.equal(afterSelection.run('resumeQuest=()=>{};playAfterInterval()'), true, 'Both waits end without an extra unlock');
-
-  const preset = setup('2026-11-09T10:00:00Z');
-  assert.equal(preset.run('resumeQuest=()=>{};playPreset("80mAjV1XUUc")'), true);
-  assert.equal(preset.get('quest.phase'), 'running', 'Evening delay does not apply to a direct preset');
-  console.log('PASS: evening interval, saved deadline, manual start, daily rest priority and preset exemption');
+  console.log('PASS: evening playback without a delay and migration of waiting queues');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
