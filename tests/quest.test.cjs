@@ -229,7 +229,8 @@ async function main() {
   assert.equal(direct.get('focusSchedule'), null, 'Leaving during focus clears the timer');
   assert.equal(direct.get('player'), null);
   assert.equal(direct.get('quest.phase'), 'planning');
-  assert.equal(direct.nodes.get('presetPanel').hidden, false);
+  assert.equal(direct.nodes.get('viewingSetup').hidden, false, 'A new evening session needs a time setting');
+  assert.equal(direct.nodes.get('presetPanel').hidden, true);
   assert.equal(direct.saved.has(LOCK), false, 'Returning early does not lock the site');
   assert.equal(app.run('backToPresets()'), false, 'Cooldown cannot be dismissed');
   assert.ok(app.saved.has(KEY));
@@ -253,7 +254,9 @@ function testEveningPlayback() {
 
   const at2032 = '2026-11-09T11:32:00Z';
   const reload = boot(new Map(evening.saved), at2032);
-  assert.equal(reload.nodes.get('watchArea').hidden, false, 'Reload in the old rest window permits playback');
+  assert.equal(reload.nodes.get('viewingSetup').hidden, false, 'An unbudgeted video needs time setup on an evening reload');
+  reload.run('setViewingTime(12)');
+  assert.equal(reload.nodes.get('watchArea').hidden, false, 'Time setup allows resume from the daytime checkpoint');
   assert.equal(reload.get('quest.checkpoint'), 45);
   assert.equal(reload.get('player'), null, 'Reload does not autoplay');
 
@@ -269,5 +272,49 @@ function testEveningPlayback() {
 
   console.log('PASS: no fixed evening interruption, preserved checkpoint and independent focus rest');
 }
+function testViewingExpiry() {
+  const evening = boot(new Map(), '2026-11-09T10:00:00Z');
+  assert.equal(evening.run('playPreset("80mAjV1XUUc")'), false, 'Presets also require evening time setup');
+  evening.run(`resumeQuest=()=>{};setViewingTime(11);
+    startPlayback([{ ...PRESET_VIDEOS.get('80mAjV1XUUc') }]);
+    playerReady=true;hasPlayed=true;
+    player={getPlayerState(){return 2;},getVideoData(){return {video_id:'80mAjV1XUUc'};},getCurrentTime(){return 20;},destroy(){}};
+    recordProgress(true);
+  `);
+  const deadline = evening.get('quest.viewingUntil');
+  assert.equal(deadline - evening.get('Date.now()'), 660000);
+  const stillRunning = boot(new Map(evening.saved), '2026-11-09T10:05:00Z');
+  assert.equal(stillRunning.get('quest.viewingUntil'), deadline, 'Reload keeps the original end time');
+  assert.equal(stillRunning.get('quest.checkpoint'), 20);
+  assert.equal(stillRunning.nodes.get('viewingSetup').hidden, true);
+  const expired = boot(new Map(evening.saved), '2026-11-09T10:42:00Z');
+  assert.equal(expired.get('quest.phase'), 'planning', 'A long absence does not restart a cooldown');
+  assert.equal(expired.nodes.get('viewingSetup').hidden, false);
+  assert.deepEqual(expired.get('quest.items'), []);
+  evening.advance(660000);
+  evening.run('tick()');
+  assert.equal(evening.get('player'), null, 'Time expiry ends a paused video');
+  assert.equal(evening.get('quest.checkpoint'), 0);
+  assert.deepEqual(evening.get('quest.items'), []);
+  assert.equal(evening.get('quest.viewingMinutes'), 0);
+  assert.equal(evening.get('quest.phase'), 'locked');
+  assert.equal(evening.get('quest.lockedUntil'), deadline + 1800000);
+
+  const preset = boot(new Map(), '2026-11-09T10:00:00Z');
+  preset.run('resumeQuest=()=>{};setViewingTime(15);playPreset("80mAjV1XUUc")');
+  const presetDeadline = preset.get('quest.viewingUntil');
+  preset.advance(120000);
+  preset.run('playPreset("AV7LET05IsU");backToPresets()');
+  assert.equal(preset.get('quest.viewingUntil'), presetDeadline, 'Switching or returning to the list keeps the original timer');
+  preset.run('playPreset("GufBjf0AvuU")');
+  assert.equal(preset.get('quest.viewingUntil'), presetDeadline);
+  preset.advance(780000);
+  preset.run('tick()');
+  assert.deepEqual(preset.get('quest.items'), []);
+  assert.equal(preset.nodes.get('viewingSetup').hidden, false);
+  assert.equal(preset.nodes.get('cooldown').hidden, true, 'Preset expiry does not add a cooldown');
+  assert.equal(preset.run('setViewingTime(12)'), true, 'Next session requires a new time');
+  console.log('PASS: hard viewing cutoff, pause and reload, renewed setup and all playback paths');
+}
 module.exports = { boot, fixtures };
-if (require.main === module) main().then(testEveningPlayback).catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().then(testEveningPlayback).then(testViewingExpiry).catch(error => { console.error(error); process.exitCode = 1; });
