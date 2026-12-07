@@ -167,8 +167,26 @@ async page => {
   check(await page.locator('iframe').count() === 0 && await page.locator('#watchArea').isHidden(), 'Paused playback closes at the cutoff');
   const ended = await viewingState();
   check(ended.items.length === 0 && ended.checkpoint === 0 && ended.viewingMinutes === 0, 'Cutoff resets the queue and viewing progress');
-  check(await page.locator('#cooldown').isVisible() && await page.locator('#viewingSetup').isVisible(), 'Next session needs time setup and normal cooldown still applies');
+  check(ended.fullLockUntil === deadline + 1800000, 'Evening countdown locks all videos for 30 minutes from expiry');
+  check(await page.locator('#lockTitle').innerText() === 'すべての動画をロック中', 'The full lock is clearly indicated');
+  check(await page.locator('#presetPanel').isHidden() && await page.locator('#viewingSetup').isHidden(), 'Full lock hides presets and time setup');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  check(await page.locator('#cooldown').isVisible() && await page.locator('#presetPanel').isHidden() && await page.locator('iframe').count() === 0, 'Reload keeps every video unavailable');
+  check((await viewingState()).fullLockUntil === ended.fullLockUntil, 'Reload preserves the original unlock time');
+  await page.clock.setSystemTime(new Date(ended.fullLockUntil));
+  await page.clock.runFor(1000);
+  check(await page.locator('#cooldown').isHidden() && await page.locator('#viewingSetup').isVisible(), 'Next session starts with a fresh time setting');
+  check(await page.locator('iframe').count() === 0, 'Unlock does not autoplay');
+  await page.locator('#viewingMinutes').selectOption('10');
+  await page.locator('#viewingForm button[type=submit]').click();
+  await page.locator('#presetList [data-select="' + workVideo + '"]').click();
+  await page.locator('#pauseQuest').waitFor();
+  const presetDeadline = (await viewingState()).viewingUntil;
+  await page.clock.setSystemTime(new Date(presetDeadline));
+  await page.clock.runFor(1000);
+  check(await page.locator('iframe').count() === 0 && await page.locator('#presetPanel').isHidden(), 'Time expiry stops a playing preset and locks the rest');
+  check((await viewingState()).fullLockUntil === presetDeadline + 1800000, 'Preset-only playback gets the same full lock');
   check(await page.locator('#intervalPanel, #restTapButton').count() === 0, 'Obsolete controls are not rendered');
   check(dataApiCalls === 0, 'Preset selection and playback do not call the Data API');
-  console.log('PASS browser: evening time setup, preserved cutoff on reload, and reset when paused');
+  console.log('PASS browser: evening cutoff during paused and preset playback, full lock across reload, and fresh setup after unlock');
 }

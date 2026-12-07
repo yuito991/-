@@ -8,6 +8,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const source = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const KEY = 'fischersQuestV1';
 const LOCK = 'fischersQuestLockUntilV1';
+const FULL_LOCK = 'fischersAllVideosLockUntilV1';
 const fixtures = ['aaaaaaaaaaa', 'bbbbbbbbbbb'].map((id, index) => ({
   id, title: 'Video ' + (index + 1), description: '',
   publishedAt: '2026-11-01T00:00:00Z', year: 2026,
@@ -299,6 +300,9 @@ function testViewingExpiry() {
   assert.equal(evening.get('quest.viewingMinutes'), 0);
   assert.equal(evening.get('quest.phase'), 'locked');
   assert.equal(evening.get('quest.lockedUntil'), deadline + 1800000);
+  assert.equal(evening.get('quest.fullLockUntil'), deadline + 1800000);
+  assert.equal(evening.nodes.get('presetPanel').hidden, true);
+  assert.equal(evening.run('playPreset("80mAjV1XUUc")'), false);
 
   const preset = boot(new Map(), '2026-11-09T10:00:00Z');
   preset.run('resumeQuest=()=>{};setViewingTime(15);playPreset("80mAjV1XUUc")');
@@ -308,12 +312,33 @@ function testViewingExpiry() {
   assert.equal(preset.get('quest.viewingUntil'), presetDeadline, 'Switching or returning to the list keeps the original timer');
   preset.run('playPreset("GufBjf0AvuU")');
   assert.equal(preset.get('quest.viewingUntil'), presetDeadline);
+  const previousPresetState = preset.saved.get(KEY);
   preset.advance(780000);
   preset.run('tick()');
   assert.deepEqual(preset.get('quest.items'), []);
-  assert.equal(preset.nodes.get('viewingSetup').hidden, false);
-  assert.equal(preset.nodes.get('cooldown').hidden, true, 'Preset expiry does not add a cooldown');
-  assert.equal(preset.run('setViewingTime(12)'), true, 'Next session requires a new time');
+  assert.equal(preset.get('quest.phase'), 'locked');
+  assert.equal(preset.get('quest.fullLockUntil'), presetDeadline + 1800000);
+  assert.equal(preset.nodes.get('viewingSetup').hidden, true);
+  assert.equal(preset.nodes.get('presetPanel').hidden, true);
+  assert.equal(preset.nodes.get('cooldown').hidden, false);
+  assert.equal(preset.run('setViewingTime(12)'), false, 'The viewing budget cannot be reset during cooldown');
+
+  const saved = new Map(preset.saved);
+  assert.equal(Number(saved.get(FULL_LOCK)), presetDeadline + 1800000);
+  saved.set(KEY, previousPresetState);
+  const reloaded = boot(saved, '2026-11-09T10:30:00Z');
+  assert.equal(reloaded.get('quest.phase'), 'locked', 'The full cooldown takes priority over older playback state');
+  assert.equal(reloaded.get('quest.fullLockUntil'), presetDeadline + 1800000, 'Reload does not extend the cooldown');
+  assert.equal(reloaded.run('playPreset("GufBjf0AvuU")'), false);
+  reloaded.advance(899999);
+  reloaded.run('tick()');
+  assert.equal(reloaded.nodes.get('viewingSetup').hidden, true);
+  reloaded.advance(1);
+  reloaded.run('tick()');
+  assert.equal(reloaded.get('quest.phase'), 'planning');
+  assert.equal(reloaded.nodes.get('cooldown').hidden, true);
+  assert.equal(reloaded.nodes.get('viewingSetup').hidden, false);
+  assert.equal(reloaded.run('setViewingTime(12)'), true, 'Next session requires a new time');
   console.log('PASS: hard viewing cutoff, pause and reload, renewed setup and all playback paths');
 }
 module.exports = { boot, fixtures };

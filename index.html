@@ -1006,6 +1006,7 @@
     const STATE_KEY = 'fischers2017ViewerState';
     const QUEST_KEY = 'fischersQuestV1';
     const LOCK_KEY = 'fischersQuestLockUntilV1';
+    const FULL_LOCK_KEY = 'fischersAllVideosLockUntilV1';
     const FOCUS_KEY = 'fischersFocusScheduleV1';
     const LEGACY_CACHE_KEYS = ['fischers2017ViewerCache', 'fischers2017ViewerCacheV2', 'fischers2017ViewerCacheV3', 'fischers2017ViewerCacheV4'];
     const CANDIDATE_COUNT = 5;
@@ -1076,14 +1077,17 @@
       } catch { showError('視聴状態を保存できません。ブラウザの保存容量を確認してください。'); }
     }
     function emptyQuest() {
-      return { phase: 'planning', items: [], index: 0, checkpoint: 0, lockedUntil: 0, selectionUntil: 0, presetMode: false,
+      return { phase: 'planning', items: [], index: 0, checkpoint: 0, lockedUntil: 0, fullLockUntil: 0, selectionUntil: 0, presetMode: false,
         viewingMinutes: 0, viewingUntil: 0 };
     }
     function readQuest() {
       try {
         const data = JSON.parse(localStorage.getItem(QUEST_KEY) || 'null');
-        const lock = Math.max(Number(localStorage.getItem(LOCK_KEY)) || 0, Number(data?.lockedUntil) || 0);
-        const lockedUntil = lock > Date.now() ? lock : 0;
+        const now = Date.now();
+        const fullLockUntil = Math.max(Number(localStorage.getItem(FULL_LOCK_KEY)) || 0, Number(data?.fullLockUntil) || 0);
+        const lock = Math.max(Number(localStorage.getItem(LOCK_KEY)) || 0, Number(data?.lockedUntil) || 0, fullLockUntil);
+        const lockedUntil = lock > now ? lock : 0;
+        if (fullLockUntil > now) return { ...emptyQuest(), phase: 'locked', lockedUntil, fullLockUntil };
         const viewingMinutes = validViewingMinutes(data?.viewingMinutes) ? data.viewingMinutes : 0;
         const viewingUntil = viewingMinutes && Number.isFinite(data.viewingUntil) && data.viewingUntil > 0 ? data.viewingUntil : 0;
         const items = (Array.isArray(data?.items) ? data.items : [])
@@ -1199,7 +1203,7 @@
       return !isRestDue() && !needsViewingTime() && quest.phase === 'planning' && quest.selectionUntil > Date.now();
     }
     function renderSelectionControls(selecting) {
-      els.presetPanel.hidden = needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !quest.selectionUntil));
+      els.presetPanel.hidden = isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !quest.selectionUntil));
       els.candidatePanel.hidden = !selecting;
       els.selectionDock.hidden = !selecting;
       document.body.classList.toggle('selecting-videos', selecting);
@@ -1345,8 +1349,11 @@
     function validViewingMinutes(minutes) {
       return Number.isInteger(minutes) && minutes >= 10 && minutes <= 15;
     }
+    function isFullLockActive() {
+      return quest.fullLockUntil > Date.now();
+    }
     function needsViewingTime() {
-      return !quest.viewingMinutes && Number(EVENING_CLOCK.format(Date.now())) >= 19
+      return !isFullLockActive() && !quest.viewingMinutes && Number(EVENING_CLOCK.format(Date.now())) >= 19
         && (quest.phase !== 'running' || !playbackOpened);
     }
     function renderViewingRemaining() {
@@ -1437,12 +1444,15 @@
       return false;
     }
     function renderCooldown() {
-      const seconds = Math.max(0, Math.ceil((quest.lockedUntil - Date.now()) / 1000));
+      const fullLock = isFullLockActive();
+      const deadline = fullLock ? quest.fullLockUntil : quest.lockedUntil;
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       els.cooldown.hidden = seconds === 0;
       document.body.classList.toggle('site-locked', quest.phase === 'locked' && seconds > 0);
       if (!seconds) return;
+      els.lockTitle.textContent = fullLock ? 'すべての動画をロック中' : '視聴リストのロック中';
       els.lockRemaining.textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-      els.unlockTime.textContent = clockTime(quest.lockedUntil) + ' に解除';
+      els.unlockTime.textContent = clockTime(deadline) + ' に解除';
     }
     function renderPhase() {
       if (quest.phase !== 'running') playbackOpened = false;
@@ -1533,7 +1543,7 @@
       return true;
     }
     function startPlayback(items, presetMode = false) {
-      if (finishViewingIfDue() || isRestDue() || needsViewingTime() || !items.length || items.some(v => !v.durationSeconds)) return false;
+      if (finishViewingIfDue() || isFullLockActive() || isRestDue() || needsViewingTime() || !items.length || items.some(v => !v.durationSeconds)) return false;
       const previousQuest = quest;
       const lockedUntil = presetMode ? previousQuest.lockedUntil : 0;
       const { viewingMinutes } = previousQuest;
@@ -1737,11 +1747,15 @@
         els.watchArea.querySelector('.player-panel').appendChild(mount);
       }
     }
-    function closePlayback(lockedUntil) {
+    function closePlayback(lockedUntil, fullLockUntil = 0) {
+      const now = Date.now();
       quest = emptyQuest();
-      if (lockedUntil > Date.now()) {
-        quest = { ...quest, phase: 'locked', lockedUntil };
-        try { localStorage.setItem(LOCK_KEY, String(lockedUntil)); } catch {}
+      if (lockedUntil > now) {
+        quest = { ...quest, phase: 'locked', lockedUntil, fullLockUntil: fullLockUntil > now ? fullLockUntil : 0 };
+        try {
+          if (quest.fullLockUntil) localStorage.setItem(FULL_LOCK_KEY, String(quest.fullLockUntil));
+          localStorage.setItem(LOCK_KEY, String(lockedUntil));
+        } catch {}
       }
       saveQuest();
       destroyPlayer();
@@ -1763,16 +1777,25 @@
     }
     function finishViewingIfDue() {
       if (!quest.viewingUntil || Date.now() < quest.viewingUntil) return false;
-      const watchingQueue = quest.phase === 'running' && !quest.presetMode;
-      const lockedUntil = watchingQueue ? quest.viewingUntil + COOLDOWN_MS : quest.lockedUntil;
+      const fullLockUntil = quest.viewingUntil + COOLDOWN_MS;
       if (quest.presetMode && focusSchedule && !isRestDue()) saveFocusSchedule(null);
       els.viewingNotice.hidden = false;
-      closePlayback(lockedUntil);
+      closePlayback(Math.max(quest.lockedUntil, fullLockUntil), fullLockUntil);
       return true;
     }
     function tick() {
       finishViewingIfDue();
       const resting = updateRest();
+      if (quest.fullLockUntil && !isFullLockActive()) {
+        quest.fullLockUntil = 0;
+        try {
+          if (Number(localStorage.getItem(FULL_LOCK_KEY)) <= Date.now()) localStorage.removeItem(FULL_LOCK_KEY);
+        } catch {}
+        if (quest.lockedUntil > Date.now()) {
+          saveQuest();
+          renderPhase();
+        }
+      }
       if (quest.lockedUntil) {
         if (Date.now() >= quest.lockedUntil) {
           const wasLocked = quest.phase === 'locked';
@@ -1786,7 +1809,8 @@
           if (wasLocked) {
             renderPhase();
             render();
-            els.startQuest.focus();
+            if (!els.viewingSetup.hidden) els.viewingMinutes.focus();
+            else els.startQuest.focus();
             scheduleAutoFetch();
             return;
           }
@@ -2142,9 +2166,14 @@
         updateRest();
         return;
       }
-      if (event.key !== QUEST_KEY && event.key !== LOCK_KEY) return;
+      if (event.key !== QUEST_KEY && event.key !== LOCK_KEY && event.key !== FULL_LOCK_KEY) return;
       const next = readQuest();
-      if (next.lockedUntil && isPresetPlayback()) {
+      if (next.fullLockUntil) {
+        quest = next;
+        destroyPlayer();
+        resetPlayerControls();
+        renderPhase();
+      } else if (next.lockedUntil && isPresetPlayback()) {
         quest.lockedUntil = Math.max(quest.lockedUntil, next.lockedUntil);
         renderCooldown();
       } else if (next.lockedUntil) {
