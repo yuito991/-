@@ -217,6 +217,30 @@
       background: var(--accent);
     }
 
+    .channel-switch {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      width: min(100%, 340px);
+      margin: 0 0 16px;
+      padding: 4px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    .channel-switch .button {
+      padding-inline: 6px;
+      color: var(--ink);
+      background: transparent;
+      font-size: .88rem;
+    }
+
+    .channel-switch .button[aria-current="page"] {
+      color: #fff;
+      background: var(--accent);
+    }
+
     .button:disabled {
       cursor: wait;
       opacity: .68;
@@ -879,6 +903,10 @@
       </div>
       <button class="button secondary" id="installApp" type="button" hidden>アプリをインストール</button>
     </header>
+    <nav class="channel-switch" id="channelSwitch" aria-label="YouTubeチャンネル" hidden>
+      <a class="button" id="fischers" href="?channel=fischers">フィッシャーズ</a>
+      <a class="button" id="milk" href="?channel=milk">M!LK</a>
+    </nav>
     <section class="cooldown" id="cooldown" hidden aria-labelledby="lockTitle">
       <h2 id="lockTitle" tabindex="-1">視聴リストのロック中</h2>
       <p class="cooldown-time" id="lockRemaining">30:00</p>
@@ -952,7 +980,7 @@
     <section class="error-box hidden" id="errorBox" role="alert"></section>
     <div id="catalog">
       <section class="setup" id="setup">
-        <div><h2>YouTube Data API キー（任意）</h2><p>フィッシャーズの動画一覧を追加する場合に必要です。</p></div>
+        <div><h2>YouTube Data API キー</h2><p id="setupHelp"></p></div>
         <div class="key-row">
           <input class="input" id="apiKey" type="password" autocomplete="off" placeholder="APIキーを入力" aria-label="APIキー">
           <button class="button accent" id="saveKey" type="button">保存して取得</button>
@@ -999,11 +1027,13 @@
 
   <script>
 
-    const UPLOADS_PLAYLIST_ID = 'UUibEhpu5HP45-w7Bq1ZIulw';
-    const MIN_DATE = new Date('2016-01-01T00:00:00Z');
+    const CHANNEL = new URLSearchParams(location.search).get('channel') === 'milk' ? 'milk' : 'fischers';
+    const IS_MILK = CHANNEL === 'milk';
+    const MIN_YEAR = IS_MILK ? 2014 : 2016;
+    const MIN_DATE = new Date(MIN_YEAR + '-01-01T00:00:00Z');
     const STORAGE_KEY = 'fischers2017ViewerApiKey';
-    const CACHE_KEY = 'fischers2017ViewerCacheV5';
-    const STATE_KEY = 'fischers2017ViewerState';
+    const CACHE_KEY = IS_MILK ? 'milkViewerCacheV1' : 'fischers2017ViewerCacheV5';
+    const STATE_KEY = IS_MILK ? 'milkViewerStateV1' : 'fischers2017ViewerState';
     const QUEST_KEY = 'fischersQuestV1';
     const LOCK_KEY = 'fischersQuestLockUntilV1';
     const FULL_LOCK_KEY = 'fischersAllVideosLockUntilV1';
@@ -1015,15 +1045,16 @@
     const COOLDOWN_MS = 30 * 60 * 1000;
     const SELECTION_MS = 10 * 1000;
     const EVENING_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', hourCycle: 'h23' });
-    const PRESET_VIDEOS = new Map([
+    const PRESET_VIDEOS = new Map((IS_MILK ? [] : [
       ['VtKYjNo8IXI', 'ぼっち大学生だったシルクの学校生活を、もう一度...', 583],
       ['ZNWfZclu72c', '【本気】超集中モードで８時間の動画を編集するシルクロード', 779],
       ['ru_Bny5k-NY', '【仕事人】最速の編集者は何時間でメイン動画作り終えるのか！？', 852],
       ['80mAjV1XUUc', '【作業用】１時間半編集するんでシルクと一緒に頑張ろう。', 5403],
       ['AV7LET05IsU', '700万人突破ライブ！！！', 9990],
       ['GufBjf0AvuU', '【生放送】引っ越したのでみんなでお話しましょう！', 7693]
-    ].map(([id, title, durationSeconds]) => [id, { id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }]));
+    ]).map(([id, title, durationSeconds]) => [id, { id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }]));
     const els = Object.fromEntries([
+      'channelSwitch','fischers','milk','setupHelp',
       'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
       'retryDurations','questList','catalog','setup','apiKey','saveKey','refresh','query',
       'yearFrom','yearTo','libraryFilter','grid','empty','errorBox','candidateCount','refreshCandidates',
@@ -1043,6 +1074,7 @@
     let lastCacheSavedAt = '';
     let archiveComplete = false;
     let archiveNextPageToken = '';
+    let uploadSource = IS_MILK ? null : { playlistId: 'UUibEhpu5HP45-w7Bq1ZIulw' };
     let state = loadState();
     let quest = readQuest();
     let focusSchedule = readFocusSchedule();
@@ -1090,6 +1122,10 @@
         if (fullLockUntil > now) return { ...emptyQuest(), phase: 'locked', lockedUntil, fullLockUntil };
         const viewingMinutes = validViewingMinutes(data?.viewingMinutes) ? data.viewingMinutes : 0;
         const viewingUntil = viewingMinutes && Number.isFinite(data.viewingUntil) && data.viewingUntil > 0 ? data.viewingUntil : 0;
+        // Playback and selection belong to one channel; time limits apply to both.
+        if ((data?.channel || 'fischers') !== CHANNEL) {
+          return { ...emptyQuest(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil, viewingMinutes, viewingUntil };
+        }
         const items = (Array.isArray(data?.items) ? data.items : [])
           .filter(v => v && /^[A-Za-z0-9_-]{11}$/.test(v.id) && typeof v.title === 'string')
           .map(v => ({ ...v, durationSeconds: Number(v.durationSeconds) > 0 ? Number(v.durationSeconds) : PRESET_VIDEOS.get(v.id)?.durationSeconds || null }));
@@ -1113,7 +1149,7 @@
     }
     function saveQuest() {
       try {
-        localStorage.setItem(QUEST_KEY, JSON.stringify(quest));
+        localStorage.setItem(QUEST_KEY, JSON.stringify({ ...quest, channel: CHANNEL }));
         return true;
       } catch {
         showError('クエストを保存できません。ブラウザの保存容量を確認して再試行してください。');
@@ -1203,7 +1239,8 @@
       return !isRestDue() && !needsViewingTime() && quest.phase === 'planning' && quest.selectionUntil > Date.now();
     }
     function renderSelectionControls(selecting) {
-      els.presetPanel.hidden = isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !quest.selectionUntil));
+      els.channelSwitch.hidden = quest.phase === 'running' || selecting;
+      els.presetPanel.hidden = !PRESET_VIDEOS.size || isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !quest.selectionUntil));
       els.candidatePanel.hidden = !selecting;
       els.selectionDock.hidden = !selecting;
       document.body.classList.toggle('selecting-videos', selecting);
@@ -1370,7 +1407,8 @@
       if (quest.phase === 'planning') render();
       if (quest.phase === 'running') els.resumeQuest.focus();
       else if (!els.startQuest.hidden && !els.planning.hidden && !els.startQuest.disabled) els.startQuest.focus();
-      else els.presetHeading.focus();
+      else if (!els.presetPanel.hidden) els.presetHeading.focus();
+      else els[CHANNEL].focus();
       return true;
     }
     function renderPresetTimer() {
@@ -1833,7 +1871,7 @@
       }
     }
     function clearLegacyCaches() {
-      LEGACY_CACHE_KEYS.forEach(key => localStorage.removeItem(key));
+      if (!IS_MILK) LEGACY_CACHE_KEYS.forEach(key => localStorage.removeItem(key));
     }
 
     function saveVideoCache(updateTimestamp = true) {
@@ -1909,6 +1947,16 @@
       return data;
     }
 
+    async function getUploadSource(key) {
+      if (uploadSource) return uploadSource;
+      const data = await apiGet('channels', { part: 'contentDetails', forHandle: '@MILK_2014', key });
+      const channel = data.items?.[0];
+      const playlistId = channel?.contentDetails?.relatedPlaylists?.uploads;
+      if (!channel?.id || !playlistId) throw new Error('M!LKの公式チャンネルが見つかりませんでした。');
+      uploadSource = { playlistId, ownerId: channel.id };
+      return uploadSource;
+    }
+
     async function fetchVideos() {
       if (loading || quest.phase !== 'planning') return;
       const apiKey = getApiKey();
@@ -1925,6 +1973,7 @@
       const cachedIds = new Set(allVideos.map(video => video.id));
       showError('');
       try {
+        const { playlistId, ownerId } = await getUploadSource(apiKey);
         let pageToken = isArchiveResume ? archiveNextPageToken : '';
         let reachedBeforeMinDate = false;
         let reachedCachedVideo = false;
@@ -1934,13 +1983,14 @@
         while (!reachedBeforeMinDate) {
           const data = await apiGet('playlistItems', {
             part: 'snippet,contentDetails',
-            playlistId: UPLOADS_PLAYLIST_ID,
+            playlistId,
             maxResults: 50,
             pageToken,
             key: apiKey
           });
 
           for (const item of data.items || []) {
+            if (ownerId && item.snippet?.videoOwnerChannelId !== ownerId) continue;
             const publishedAt = item.contentDetails?.videoPublishedAt || item.snippet?.publishedAt;
             if (!publishedAt) continue;
             const publishedDate = new Date(publishedAt);
@@ -2026,10 +2076,9 @@
     }
 
     function populateYears() {
-      const currentFrom = els.yearFrom.value || '2016';
+      const currentFrom = els.yearFrom.value;
       const years = allSelectableYears().sort((a, b) => b - a);
-      const ascending = [...years].sort((a, b) => a - b);
-      const yearOptions = ascending.length ? ascending : [2016];
+      const yearOptions = [...years].reverse();
       const currentTo = els.yearTo.value || 'all';
       els.yearFrom.innerHTML = yearOptions.map(year => `<option value="${year}">${year}年から</option>`).join('');
       els.yearTo.innerHTML = '<option value="all">最新まで</option>' + years.map(year => `<option value="${year}">${year}年まで</option>`).join('');
@@ -2038,10 +2087,10 @@
     }
 
     function allSelectableYears() {
-      const latestDataYear = Math.max(2016, ...availableVideos().map(video => video.year));
+      const latestDataYear = Math.max(MIN_YEAR, ...availableVideos().map(video => video.year));
       const latestYear = Math.max(new Date().getFullYear(), latestDataYear);
       const years = [];
-      for (let year = 2016; year <= latestYear; year += 1) {
+      for (let year = MIN_YEAR; year <= latestYear; year += 1) {
         years.push(year);
       }
       return years;
@@ -2049,7 +2098,7 @@
 
     function filteredVideos() {
       const query = els.query.value.trim().toLowerCase();
-      const selectedFrom = Number(els.yearFrom.value || 2016);
+      const selectedFrom = Number(els.yearFrom.value || MIN_YEAR);
       const selectedTo = els.yearTo.value === 'all' ? Infinity : Number(els.yearTo.value);
       const yearFrom = Math.min(selectedFrom, selectedTo);
       const yearTo = Math.max(selectedFrom, selectedTo);
@@ -2160,6 +2209,7 @@
     els.refreshCandidates.addEventListener('click', redrawCandidateList);
     els.refreshCandidatesBottom.addEventListener('click', redrawCandidateList);
     window.addEventListener('pagehide', () => { if (quest.phase === 'running') { recordProgress(); saveQuest(); } });
+    window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
     window.addEventListener('storage', event => {
       if (event.key === FOCUS_KEY) {
         focusSchedule = readFocusSchedule();
@@ -2168,6 +2218,12 @@
       }
       if (event.key !== QUEST_KEY && event.key !== LOCK_KEY && event.key !== FULL_LOCK_KEY) return;
       const next = readQuest();
+      if (next.viewingUntil && (!quest.viewingUntil || next.viewingUntil < quest.viewingUntil)) {
+        quest.viewingMinutes = next.viewingMinutes;
+        quest.viewingUntil = next.viewingUntil;
+        if (finishViewingIfDue()) return;
+        renderViewingRemaining();
+      }
       if (next.fullLockUntil) {
         quest = next;
         destroyPlayer();
@@ -2191,6 +2247,9 @@
       }
     });
     document.addEventListener('visibilitychange', tick);
+    els[CHANNEL].setAttribute('aria-current', 'page');
+    els.setupHelp.textContent = IS_MILK ? 'M!LKの公式動画一覧の取得に使います。' : 'フィッシャーズの動画一覧を追加する場合に必要です。';
+    els.yearFrom.value = '';
     els.presetList.innerHTML = [...PRESET_VIDEOS.values()].map(video => presetButton(video)).join('');
     renderRest(0);
     restoreCache();

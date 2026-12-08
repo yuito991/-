@@ -15,7 +15,7 @@ const fixtures = ['aaaaaaaaaaa', 'bbbbbbbbbbb'].map((id, index) => ({
   thumbnail: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'
 }));
 
-function boot(saved = new Map(), startAt = '2026-11-09T09:59:00Z') {
+function boot(saved = new Map(), startAt = '2026-11-09T09:59:00Z', search = '') {
   let now = new Date(startAt).getTime();
   const nodes = new Map();
   function element(id) {
@@ -38,11 +38,11 @@ function boot(saved = new Map(), startAt = '2026-11-09T09:59:00Z') {
     return node;
   }
   const context = vm.createContext({
-    console, URL, Intl, Set, Map,
+    console, URL, URLSearchParams, Intl, Set, Map,
     Date: class extends Date { static now() { return now; } },
     document: { getElementById: element, body: element('body'), head: element('head'), createElement: element, addEventListener() {} },
     window: { setTimeout: () => 1, clearTimeout() {}, setInterval() {}, addEventListener() {} },
-    location: { protocol: 'https:', origin: 'https://test.example' },
+    location: { protocol: 'https:', origin: 'https://test.example', search },
     localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) },
     fetch: async () => ({ ok: true, json: async () => ({ items: fixtures.map((v, i) => ({ id: v.id, contentDetails: { duration: i ? 'PT2M5S' : 'PT1M5S' }, status: { embeddable: true }, snippet: { liveBroadcastContent: 'none' } })) }) })
   });
