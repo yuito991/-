@@ -79,15 +79,48 @@ async function main() {
   assert.equal(waitingReload.nodes.get('watchArea').hidden, false, 'Previously waiting videos can resume after time setup');
   assert.equal(waitingReload.get('playerAPI'), null, 'Reloading a previously waiting queue does not autoplay');
 
-  const afterSelection = setup('2026-11-09T11:31:00Z');
-  afterSelection.run('setViewingTime(15);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{};');
-  await afterSelection.run('loadDurations()');
-  afterSelection.advance(10000);
-  afterSelection.run('tick()');
-  assert.equal(afterSelection.get('quest.phase'), 'running', 'Selection timeout plays normally in the former rest window');
-  assert.equal(afterSelection.nodes.get('app').inert, false);
-  assert.equal(afterSelection.get('quest.viewingUntil-Date.now()'), 900000);
   console.log('PASS: evening time setup, 10–15 minute budget and migration of waiting queues');
+
+  const before = setup('2026-11-09T11:29:40Z');
+  before.run('setViewingTime(10);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{}');
+  await before.run('loadDurations()');
+  before.advance(10000);
+  before.run('tick()');
+  assert.equal(before.get('quest.phase'), 'running', 'Before 20:30 a timed selection still auto-plays');
+
+  const crossing = setup('2026-11-09T11:29:55Z');
+  crossing.run('setViewingTime(15);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key"');
+  await crossing.run('loadDurations()');
+  assert.equal(crossing.nodes.get('selectionCountdown').hidden, false);
+  crossing.advance(5000);
+  crossing.run('tick()');
+  assert.equal(crossing.nodes.get('selectionCountdown').hidden, true, '20:30 lifts an active countdown');
+  assert.equal(crossing.nodes.get('candidatePanel').hidden, false);
+
+  const resumed = boot(new Map(crossing.saved), '2026-11-09T11:35:00Z');
+  assert.equal(resumed.get('quest.phase'), 'planning', 'Reload after the original selection deadline does not auto-play');
+  assert.equal(resumed.nodes.get('cancelSelection').hidden, false);
+  assert.deepEqual(resumed.get('quest.items.map(v=>v.id)'), ['aaaaaaaaaaa']);
+  assert.equal(resumed.get('quest.viewingUntil'), 0, 'The viewing clock does not run during selection');
+  resumed.run('resumeQuest=()=>{}');
+  assert.equal(resumed.run('startQuest()'), true);
+  assert.equal(resumed.get('quest.viewingUntil-Date.now()'), 900000);
+  resumed.advance(900000);
+  resumed.run('tick()');
+  assert.equal(resumed.get('quest.fullLockUntil-Date.now()'), 1800000, 'The viewing cutoff still locks all videos');
+
+  const late = setup('2026-11-09T11:30:00Z');
+  late.run('setViewingTime(10);beginSelection();selectVideo("bbbbbbbbbbb")');
+  assert.equal(late.get('quest.selectionUntimed'), true);
+  assert.equal(late.get('quest.selectionUntil'), 0);
+  late.advance(60000);
+  late.run('tick()');
+  assert.equal(late.nodes.get('candidatePanel').hidden, false);
+  late.run('cancelSelection()');
+  assert.deepEqual(late.get('quest.items'), []);
+  assert.equal(late.nodes.get('presetPanel').hidden, false, 'Cancel returns to the home view');
+  assert.equal(late.get('quest.viewingUntil'), 0);
+  console.log('PASS: untimed selection at 20:30 JST, boundary and reload, cancel, manual start and viewing lock');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

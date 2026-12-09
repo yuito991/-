@@ -138,7 +138,7 @@ async page => {
   check(await page.locator('#cooldown').isHidden() && await page.locator('#pauseQuest').isVisible(), 'Cooldown expires without stopping playback');
   await page.locator('#backToPresets').click();
   check(await page.locator('#catalog').isVisible() && await page.locator('#startQuest').isEnabled(), 'Ordinary selection is available again');
-  await page.clock.setSystemTime(new Date('2026-11-09T11:29:50Z'));
+  await page.clock.setSystemTime(new Date('2026-11-09T11:29:00Z'));
   await page.clock.runFor(1000);
   check(await page.locator('#viewingSetup').isVisible() && await page.locator('#planning').isHidden(), 'Evening viewing time is set first');
   check(await page.locator('#viewingMinutes option').count() === 6, 'Only 10 through 15 minutes are offered');
@@ -153,7 +153,7 @@ async page => {
   check(await page.locator('#viewingRemaining').isVisible(), 'Playback shows the time remaining');
   const viewingState = () => page.evaluate(() => JSON.parse(localStorage.getItem('fischersQuestV1')));
   const deadline = (await viewingState()).viewingUntil;
-  await page.clock.runFor(12000);
+  await page.clock.runFor(65000);
   check(await page.locator('#restScreen').isHidden() && await page.locator('#pauseQuest').isVisible(), 'Playback continues past 20:30');
   await page.reload({ waitUntil: 'domcontentloaded' });
   check(await page.locator('#restScreen').isHidden() && await page.locator('#resumeQuest').isVisible(), 'The former rest window does not block resume after reloading');
@@ -179,6 +179,16 @@ async page => {
   check(await page.locator('iframe').count() === 0, 'Unlock does not autoplay');
   await page.locator('#viewingMinutes').selectOption('10');
   await page.locator('#viewingForm button[type=submit]').click();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.locator('#startQuest').click();
+  check(await page.locator('#selectionCountdown').isHidden(), 'Selection has no countdown after 20:30 JST');
+  await page.locator('#grid .thumb-btn[data-select="' + first + '"]').click();
+  await page.clock.runFor(15000);
+  check(await page.locator('#candidatePanel').isVisible() && await page.locator('iframe').count() === 0, 'Untimed selection does not autoplay');
+  check((await viewingState()).viewingUntil === 0, 'Selection does not use the viewing budget');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Untimed selection fits on mobile');
+  await page.getByRole('button', { name: '選択をやめる', exact: true }).click();
+  check(await page.locator('#presetPanel').isVisible(), 'Cancelling selection shows the presets again');
   await page.locator('#presetList [data-select="' + workVideo + '"]').click();
   await page.locator('#pauseQuest').waitFor();
   const presetDeadline = (await viewingState()).viewingUntil;

@@ -1000,9 +1000,10 @@
       <div class="selection-dock" id="selectionDock" hidden aria-label="動画選択の操作">
         <div class="selection-dock-inner">
           <span class="selection-clock">
-            <span>残り時間 <strong id="selectionTime" role="timer">00:10</strong></span>
+            <span id="selectionCountdown">残り時間 <strong id="selectionTime" role="timer">00:10</strong></span>
             <span class="selection-summary" id="selectionSummary"></span>
           </span>
+          <button class="icon-button" id="cancelSelection" type="button" title="選択をやめる" aria-label="選択をやめる" hidden>×</button>
           <button class="icon-button" id="refreshCandidatesBottom" type="button" title="候補を入れ替える" aria-label="下部の候補入れ替え">↻</button>
           <button class="button accent" id="playSelection" type="button" disabled>再生する</button>
         </div>
@@ -1034,7 +1035,8 @@
     const AUTO_REFRESH_MS = 12 * 60 * 60 * 1000;
     const COOLDOWN_MS = 30 * 60 * 1000;
     const SELECTION_MS = 10 * 1000;
-    const EVENING_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', hourCycle: 'h23' });
+    const UNTIMED_AFTER = 20 * 60 + 30;
+    const EVENING_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const PRESET_VIDEOS = new Map((IS_MILK ? [] : [
       ['VtKYjNo8IXI', 'ぼっち大学生だったシルクの学校生活を、もう一度...', 583],
       ['ZNWfZclu72c', '【本気】超集中モードで８時間の動画を編集するシルクロード', 779],
@@ -1048,7 +1050,7 @@
       'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
       'retryDurations','questList','catalog','setup','apiKey','saveKey','refresh','query',
       'yearFrom','yearTo','libraryFilter','grid','empty','errorBox','candidateCount','refreshCandidates',
-      'candidatePanel','candidateHead','candidateHeading','presetPanel','presetHead','presetHeading','presetList','selectionDock','selectionTime','selectionSummary','refreshCandidatesBottom','playSelection',
+      'candidatePanel','candidateHead','candidateHeading','presetPanel','presetHead','presetHeading','presetList','selectionDock','selectionCountdown','selectionTime','selectionSummary','refreshCandidatesBottom','playSelection','cancelSelection',
       'watchArea','playerProgress','playerTitle','playerMeta','playerMessage','resumeQuest',
       'viewingSetup','viewingForm','viewingMinutes','viewingRemaining','viewingNotice',
       'pauseQuest','seekForward','retryPlayer','nextVideo','endQuest','backToPresets','watchPresets','watchPresetList','cooldown','lockTitle','lockRemaining','unlockTime',
@@ -1100,7 +1102,7 @@
     }
     function emptyQuest() {
       return { phase: 'planning', items: [], index: 0, checkpoint: 0, lockedUntil: 0, fullLockUntil: 0, selectionUntil: 0, presetMode: false,
-        viewingMinutes: 0, viewingUntil: 0 };
+        selectionUntimed: false, viewingMinutes: 0, viewingUntil: 0 };
     }
     function readQuest() {
       try {
@@ -1133,6 +1135,7 @@
         const selectionUntil = Number(data.selectionUntil);
         return { ...emptyQuest(), items, phase: running ? 'running' : 'planning', lockedUntil,
           presetMode, viewingMinutes, viewingUntil,
+          selectionUntimed: !running && data.selectionUntimed === true,
           selectionUntil: !running && Number.isFinite(selectionUntil) && selectionUntil > 0 ? selectionUntil : 0,
           index: running ? data.index : 0, checkpoint: running ? Math.max(0, Math.min(Number(data.checkpoint) || 0, items[data.index].durationSeconds)) : 0 };
       } catch { return emptyQuest(); }
@@ -1225,16 +1228,29 @@
         + '<button class="selection-button" type="button" data-select="' + escapeHtml(video.id) + '">' + (order >= 0 ? '選択済み · ' + (order + 1) + '番目' : '追加する') + '</button>'
         + '</div></article>';
     }
+    function hasSelection() {
+      return quest.selectionUntimed || quest.selectionUntil > 0;
+    }
+    function isUntimedSelection() {
+      if (quest.selectionUntimed) return true;
+      // A timed selection whose deadline reaches 20:30 becomes untimed at the boundary.
+      return quest.selectionUntil > 0 && tokyoMinutes(quest.selectionUntil) >= UNTIMED_AFTER
+        && (Date.now() >= quest.selectionUntil || tokyoMinutes() >= UNTIMED_AFTER);
+    }
     function isSelecting() {
-      return !isRestDue() && !needsViewingTime() && quest.phase === 'planning' && quest.selectionUntil > Date.now();
+      return !isRestDue() && !needsViewingTime() && quest.phase === 'planning'
+        && (quest.selectionUntil > Date.now() || isUntimedSelection());
     }
     function renderSelectionControls(selecting) {
+      const untimed = selecting && isUntimedSelection();
       els.channelSwitch.hidden = quest.phase === 'running' || selecting;
-      els.presetPanel.hidden = !PRESET_VIDEOS.size || isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !quest.selectionUntil));
+      els.presetPanel.hidden = !PRESET_VIDEOS.size || isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !hasSelection()));
       els.candidatePanel.hidden = !selecting;
       els.selectionDock.hidden = !selecting;
+      els.selectionCountdown.hidden = untimed;
+      els.cancelSelection.hidden = !untimed;
       document.body.classList.toggle('selecting-videos', selecting);
-      if (selecting) {
+      if (selecting && !untimed) {
         const seconds = Math.ceil((quest.selectionUntil - Date.now()) / 1000);
         els.selectionTime.textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
       }
@@ -1253,13 +1269,14 @@
       els.finishTime.textContent = quest.items.length && !missing.length ? clockTime(now + Math.min(total * 1000, available)) : '--:--';
       const hasError = quest.items.some(v => durationErrors.has(v.id));
       const ready = quest.items.length > 0 && !missing.length && !durationBusy;
-      const canChoose = hasError || (!quest.selectionUntil && (quest.items.length || hasQueueCandidates()));
-      els.startQuest.textContent = selecting ? '再生する' : !quest.selectionUntil ? '選択スタート' : hasError ? '選び直す' : '再生準備中';
+      const selectionOpen = hasSelection();
+      const canChoose = hasError || (!selectionOpen && (quest.items.length || hasQueueCandidates()));
+      els.startQuest.textContent = selecting ? '再生する' : !selectionOpen ? '選択スタート' : hasError ? '選び直す' : '再生準備中';
       els.startQuest.disabled = quest.phase !== 'planning' || (selecting ? !ready : !canChoose);
       els.playSelection.disabled = !selecting || !ready;
       els.retryDurations.hidden = !hasError;
       els.queueNote.textContent = hasError ? '動画時間を取得できません。APIキーと再生可否を確認して再取得してください。'
-        : !selecting && quest.selectionUntil ? '選択時間が終わりました。再生の準備をしています。'
+        : !selecting && selectionOpen ? '選択時間が終わりました。再生の準備をしています。'
         : missing.length ? '選択した動画の時間を取得しています。'
         : selectionMessage || (quest.viewingMinutes ? '今回の視聴時間は' + quest.viewingMinutes + '分です。'
           : quest.items.length ? '終了予定は広告・一時停止・通信待ちを含まない目安です。視聴終了後は30分ロックされます。' : '');
@@ -1379,8 +1396,12 @@
     function isFullLockActive() {
       return quest.fullLockUntil > Date.now();
     }
+    function tokyoMinutes(timestamp = Date.now()) {
+      const [hour, minute] = EVENING_CLOCK.format(timestamp).split(':').map(Number);
+      return hour * 60 + minute;
+    }
     function needsViewingTime() {
-      return !isFullLockActive() && !quest.viewingMinutes && Number(EVENING_CLOCK.format(Date.now())) >= 19
+      return !isFullLockActive() && !quest.viewingMinutes && tokyoMinutes() >= 19 * 60
         && (quest.phase !== 'running' || !playbackOpened);
     }
     function renderViewingRemaining() {
@@ -1390,7 +1411,7 @@
     function setViewingTime(minutes) {
       if (!needsViewingTime() || isRestDue() || !validViewingMinutes(minutes)) return false;
       const previous = quest;
-      quest = { ...quest, viewingMinutes: minutes, selectionUntil: 0 };
+      quest = { ...quest, viewingMinutes: minutes, selectionUntil: 0, selectionUntimed: false };
       if (!saveQuest()) { quest = previous; return false; }
       els.viewingNotice.hidden = true;
       renderPhase();
@@ -1442,8 +1463,9 @@
         recordProgress(true);
         destroyPlayer();
         resetPlayerControls();
-      } else if (quest.phase === 'planning' && quest.selectionUntil) {
+      } else if (quest.phase === 'planning' && hasSelection()) {
         quest.selectionUntil = 0;
+        quest.selectionUntimed = false;
         saveQuest();
         render();
       }
@@ -1513,10 +1535,12 @@
     function beginSelection() {
       if (isRestDue() || needsViewingTime() || quest.phase !== 'planning' || isSelecting()) return;
       if (!quest.items.length && !hasQueueCandidates()) return;
-      if (quest.selectionUntil && !quest.items.some(v => durationErrors.has(v.id))) return;
-      const previousDeadline = quest.selectionUntil;
-      quest.selectionUntil = Date.now() + SELECTION_MS;
-      if (!saveQuest()) { quest.selectionUntil = previousDeadline; return; }
+      if (hasSelection() && !quest.items.some(v => durationErrors.has(v.id))) return;
+      const previous = quest;
+      const now = Date.now();
+      const selectionUntimed = tokyoMinutes(now) >= UNTIMED_AFTER;
+      quest = { ...quest, selectionUntimed, selectionUntil: selectionUntimed ? 0 : now + SELECTION_MS };
+      if (!saveQuest()) { quest = previous; return; }
       selectionMessage = '';
       durationErrors.clear();
       shownCandidateIds.clear();
@@ -1524,6 +1548,14 @@
       scheduleDurations();
       els.candidateHeading.focus({ preventScroll: true });
       els.candidateHead.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
+    function cancelSelection() {
+      if (!isSelecting() || !isUntimedSelection()) return;
+      const previous = quest;
+      quest = { ...quest, items: [], selectionUntimed: false, selectionUntil: 0 };
+      if (!saveQuest()) { quest = previous; return; }
+      render();
+      els.startQuest.focus();
     }
     function finishSelectionIfDue() {
       if (isRestDue() || needsViewingTime()) return false;
@@ -1539,12 +1571,12 @@
       return true;
     }
     function startQuest() {
-      if (quest.phase !== 'planning' || !quest.selectionUntil || durationBusy) return false;
+      if (quest.phase !== 'planning' || !hasSelection() || durationBusy) return false;
       return startPlayback(quest.items);
     }
     function playPreset(id) {
       const video = PRESET_VIDEOS.get(id);
-      const canStart = quest.phase === 'locked' || (quest.phase === 'planning' && !quest.selectionUntil);
+      const canStart = quest.phase === 'locked' || (quest.phase === 'planning' && !hasSelection());
       const canSwitch = quest.phase === 'running' && quest.presetMode && quest.items[quest.index].id !== id;
       if (!video || (!canStart && !canSwitch)) return false;
       return startPlayback([{ ...video }], true);
@@ -2160,6 +2192,7 @@
     });
     els.startQuest.addEventListener('click', () => isSelecting() ? startQuest() : beginSelection());
     els.playSelection.addEventListener('click', startQuest);
+    els.cancelSelection.addEventListener('click', cancelSelection);
     els.viewingForm.addEventListener('submit', event => {
       event.preventDefault();
       setViewingTime(Number(els.viewingMinutes.value));
