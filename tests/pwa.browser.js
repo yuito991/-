@@ -8,6 +8,12 @@ async page => {
   });
   check(new URL(manifest.data.start_url, manifest.url).href === 'http://127.0.0.1:8876/-/?app=1', 'Install opens the correct project');
   check(manifest.data.display === 'standalone' && manifest.data.prefer_related_applications === false, 'Independent web app manifest');
+  check(manifest.data.icons.every(icon => new URL(icon.src, manifest.url).searchParams.get('v') === '2'), 'Launcher icons use fresh URLs');
+  const brand = await page.locator('.brand-mark').evaluate(async image => {
+    await image.decode();
+    return { width: image.naturalWidth, src: new URL(image.src).searchParams.get('v') };
+  });
+  check(brand.width === 192 && brand.src === '2', 'The new icon also appears in the app header');
   for (const icon of manifest.data.icons) {
     const dimensions = await page.evaluate(async url => {
       const image = new Image();

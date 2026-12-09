@@ -1,9 +1,9 @@
 'use strict';
 
 const CACHE_PREFIX = 'fischers-quest-install:' + self.registration.scope;
-const CACHE_NAME = CACHE_PREFIX + ':v1';
+const CACHE_NAME = CACHE_PREFIX + ':v2';
 const OFFLINE_URL = new URL('./offline.html', self.registration.scope).href;
-const APP_ASSETS = ['offline.html', 'icons/app-192.png', 'icons/app-512.png', 'icons/app-maskable-512.png']
+const APP_ASSETS = ['offline.html', 'icons/app-192.png?v=2', 'icons/app-512.png?v=2', 'icons/app-maskable-512.png?v=2']
   .map(path => new URL(path, self.registration.scope).href);
 
 self.addEventListener('install', event => {
