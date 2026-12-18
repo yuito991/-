@@ -256,7 +256,7 @@ function testEveningPlayback() {
   const at2032 = '2026-11-09T11:32:00Z';
   const reload = boot(new Map(evening.saved), at2032);
   assert.equal(reload.nodes.get('viewingSetup').hidden, false, 'An unbudgeted video needs time setup on an evening reload');
-  reload.run('setViewingTime(12)');
+  reload.run('setViewingTime(15)');
   assert.equal(reload.nodes.get('watchArea').hidden, false, 'Time setup allows resume from the daytime checkpoint');
   assert.equal(reload.get('quest.checkpoint'), 45);
   assert.equal(reload.get('player'), null, 'Reload does not autoplay');
@@ -276,23 +276,23 @@ function testEveningPlayback() {
 function testViewingExpiry() {
   const evening = boot(new Map(), '2026-11-09T10:00:00Z');
   assert.equal(evening.run('playPreset("80mAjV1XUUc")'), false, 'Presets also require evening time setup');
-  evening.run(`resumeQuest=()=>{};setViewingTime(11);
+  evening.run(`resumeQuest=()=>{};setViewingTime(20);
     startPlayback([{ ...PRESET_VIDEOS.get('80mAjV1XUUc') }]);
     playerReady=true;hasPlayed=true;
     player={getPlayerState(){return 2;},getVideoData(){return {video_id:'80mAjV1XUUc'};},getCurrentTime(){return 20;},destroy(){}};
     recordProgress(true);
   `);
   const deadline = evening.get('quest.viewingUntil');
-  assert.equal(deadline - evening.get('Date.now()'), 660000);
+  assert.equal(deadline - evening.get('Date.now()'), 1200000);
   const stillRunning = boot(new Map(evening.saved), '2026-11-09T10:05:00Z');
   assert.equal(stillRunning.get('quest.viewingUntil'), deadline, 'Reload keeps the original end time');
   assert.equal(stillRunning.get('quest.checkpoint'), 20);
   assert.equal(stillRunning.nodes.get('viewingSetup').hidden, true);
-  const expired = boot(new Map(evening.saved), '2026-11-09T10:42:00Z');
+  const expired = boot(new Map(evening.saved), '2026-11-09T10:51:00Z');
   assert.equal(expired.get('quest.phase'), 'planning', 'A long absence does not restart a cooldown');
   assert.equal(expired.nodes.get('viewingSetup').hidden, false);
   assert.deepEqual(expired.get('quest.items'), []);
-  evening.advance(660000);
+  evening.advance(1200000);
   evening.run('tick()');
   assert.equal(evening.get('player'), null, 'Time expiry ends a paused video');
   assert.equal(evening.get('quest.checkpoint'), 0);
@@ -321,7 +321,7 @@ function testViewingExpiry() {
   assert.equal(preset.nodes.get('viewingSetup').hidden, true);
   assert.equal(preset.nodes.get('presetPanel').hidden, true);
   assert.equal(preset.nodes.get('cooldown').hidden, false);
-  assert.equal(preset.run('setViewingTime(12)'), false, 'The viewing budget cannot be reset during cooldown');
+  assert.equal(preset.run('setViewingTime(15)'), false, 'The viewing budget cannot be reset during cooldown');
 
   const saved = new Map(preset.saved);
   assert.equal(Number(saved.get(FULL_LOCK)), presetDeadline + 1800000);
@@ -338,7 +338,7 @@ function testViewingExpiry() {
   assert.equal(reloaded.get('quest.phase'), 'planning');
   assert.equal(reloaded.nodes.get('cooldown').hidden, true);
   assert.equal(reloaded.nodes.get('viewingSetup').hidden, false);
-  assert.equal(reloaded.run('setViewingTime(12)'), true, 'Next session requires a new time');
+  assert.equal(reloaded.run('setViewingTime(15)'), true, 'Next session requires a new time');
   console.log('PASS: hard viewing cutoff, pause and reload, renewed setup and all playback paths');
 }
 module.exports = { boot, fixtures };

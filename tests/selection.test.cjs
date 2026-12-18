@@ -57,17 +57,17 @@ async function main() {
   assert.equal(evening.nodes.get('planning').hidden, true);
   evening.run('beginSelection()');
   assert.equal(evening.get('quest.selectionUntil'), 0);
-  for (const minutes of [9, 16, 10.5]) {
+  for (const minutes of [10, 14, 14.99, 15.5, 21]) {
     assert.equal(evening.run('setViewingTime(' + minutes + ')'), false);
   }
-  assert.equal(evening.run('setViewingTime(10)'), true);
+  assert.equal(evening.run('setViewingTime(20)'), true);
   assert.equal(evening.get('quest.viewingUntil'), 0, 'Time spent choosing does not use the viewing budget');
   assert.equal(evening.nodes.get('planning').hidden, false);
   evening.run('beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{};');
   await evening.run('loadDurations()');
   assert.equal(evening.run('startQuest()'), true);
   assert.equal(evening.get('quest.phase'), 'running', 'Playback starts immediately once time and videos are chosen');
-  assert.equal(evening.get('quest.viewingUntil-Date.now()'), 600000);
+  assert.equal(evening.get('quest.viewingUntil-Date.now()'), 1200000);
 
   const oldState = new Map(evening.saved);
   oldState.set(KEY, JSON.stringify({ phase: 'waiting', items: evening.get('quest.items'), playAfter: Date.parse('2026-11-09T10:05:00Z') }));
@@ -79,10 +79,10 @@ async function main() {
   assert.equal(waitingReload.nodes.get('watchArea').hidden, false, 'Previously waiting videos can resume after time setup');
   assert.equal(waitingReload.get('playerAPI'), null, 'Reloading a previously waiting queue does not autoplay');
 
-  console.log('PASS: evening time setup, 10–15 minute budget and migration of waiting queues');
+  console.log('PASS: evening time setup, 15–20 minute budget and migration of waiting queues');
 
   const before = setup('2026-11-09T11:29:40Z');
-  before.run('setViewingTime(10);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{}');
+  before.run('setViewingTime(15);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{}');
   await before.run('loadDurations()');
   before.advance(10000);
   before.run('tick()');
@@ -110,7 +110,7 @@ async function main() {
   assert.equal(resumed.get('quest.fullLockUntil-Date.now()'), 1800000, 'The viewing cutoff still locks all videos');
 
   const late = setup('2026-11-09T11:30:00Z');
-  late.run('setViewingTime(10);beginSelection();selectVideo("bbbbbbbbbbb")');
+  late.run('setViewingTime(15);beginSelection();selectVideo("bbbbbbbbbbb")');
   assert.equal(late.get('quest.selectionUntimed'), true);
   assert.equal(late.get('quest.selectionUntil'), 0);
   late.advance(60000);

@@ -40,7 +40,8 @@ async page => {
       }};window.onYouTubeIframeAPIReady();`
   }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('http://127.0.0.1:8876', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:8876/?channel=milk', { waitUntil: 'domcontentloaded' });
+  check(await page.getByRole('navigation', { name: 'YouTubeチャンネル' }).count() === 0, 'Legacy channel URLs open the Fischer-only app');
   check(await page.locator('#presetList button:visible').count() === 6, 'Six presets shown before selection');
   check(await page.locator('#selectionDock').isHidden(), 'No timer until selection starts');
   await page.screenshot({ path: 'output/playwright/quest-mobile-presets.png' });
@@ -141,9 +142,10 @@ async page => {
   await page.clock.setSystemTime(new Date('2026-11-09T11:29:00Z'));
   await page.clock.runFor(1000);
   check(await page.locator('#viewingSetup').isVisible() && await page.locator('#planning').isHidden(), 'Evening viewing time is set first');
-  check(await page.locator('#viewingMinutes option').count() === 6, 'Only 10 through 15 minutes are offered');
+  check((await page.locator('#viewingMinutes option').evaluateAll(options => options.map(o => o.value))).join(',') === '15,16,17,18,19,20', 'Only 15 through 20 minutes are offered');
+  check(await page.locator('#viewingMinutes').inputValue() === '15', '15 minutes is the default');
   await page.screenshot({ path: 'output/playwright/quest-mobile-viewing-time.png' });
-  await page.locator('#viewingMinutes').selectOption('10');
+  await page.locator('#viewingMinutes').selectOption('20');
   await page.locator('#viewingForm button[type=submit]').click();
   await page.locator('#startQuest').click();
   await page.locator('#grid .thumb-btn[data-select="' + second + '"]').click();
@@ -177,7 +179,7 @@ async page => {
   await page.clock.runFor(1000);
   check(await page.locator('#cooldown').isHidden() && await page.locator('#viewingSetup').isVisible(), 'Next session starts with a fresh time setting');
   check(await page.locator('iframe').count() === 0, 'Unlock does not autoplay');
-  await page.locator('#viewingMinutes').selectOption('10');
+  check(await page.locator('#viewingMinutes').inputValue() === '15', 'Each new session defaults to 15 minutes');
   await page.locator('#viewingForm button[type=submit]').click();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.locator('#startQuest').click();
