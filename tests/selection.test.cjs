@@ -83,10 +83,21 @@ async function main() {
 
   const before = setup('2026-11-09T11:29:40Z');
   before.run('setViewingTime(15);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key";resumeQuest=()=>{}');
+  const selectionDeadline = before.get('quest.selectionUntil');
+  assert.equal(before.run('openViewingTimeEditor()'), true);
+  assert.equal(before.nodes.get('viewingSetup').hidden, false);
+  assert.equal(before.nodes.get('viewingMinutes').value, '15');
+  assert.equal(before.run('startQuest()'), false, 'No playback while the time editor is open');
+  before.advance(2000);
+  assert.equal(before.run('setViewingTime(17)'), true);
+  assert.equal(before.get('quest.selectionUntil'), selectionDeadline, 'Editing does not extend the selection timer');
+  assert.deepEqual(before.get('quest.items.map(v=>v.id)'), ['aaaaaaaaaaa']);
   await before.run('loadDurations()');
-  before.advance(10000);
+  before.advance(8000);
   before.run('tick()');
   assert.equal(before.get('quest.phase'), 'running', 'Before 20:30 a timed selection still auto-plays');
+  assert.equal(before.get('quest.viewingUntil-Date.now()'), 17 * 60000);
+  assert.equal(before.run('openViewingTimeEditor()'), false, 'An active viewing deadline cannot be changed');
 
   const crossing = setup('2026-11-09T11:29:55Z');
   crossing.run('setViewingTime(15);beginSelection();selectVideo("aaaaaaaaaaa");els.apiKey.value="test-key"');
@@ -116,6 +127,12 @@ async function main() {
   late.advance(60000);
   late.run('tick()');
   assert.equal(late.nodes.get('candidatePanel').hidden, false);
+  assert.equal(late.run('openViewingTimeEditor()'), true);
+  assert.equal(late.nodes.get('cancelViewingChange').hidden, false);
+  late.run('closeViewingTimeEditor()');
+  assert.equal(late.get('quest.viewingMinutes'), 15, 'Returning without saving preserves the previous time');
+  assert.deepEqual(late.get('quest.items.map(v=>v.id)'), ['bbbbbbbbbbb']);
+  assert.equal(late.nodes.get('candidatePanel').hidden, false, 'Returning restores untimed selection');
   late.run('cancelSelection()');
   assert.deepEqual(late.get('quest.items'), []);
   assert.equal(late.nodes.get('presetPanel').hidden, false, 'Cancel returns to the home view');

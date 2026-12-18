@@ -818,6 +818,7 @@
     .timer-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; }
     .timer-fields label { display: flex; align-items: center; gap: 6px; }
     .viewing-minutes { width: 104px; background: var(--panel); }
+    .viewing-change { margin-bottom: 12px; }
     .rest-screen { position: fixed; inset: 0; z-index: 100; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 20px; background: #080b0f; color: #eef2f6; text-align: center; }
     .rest-screen h2, .rest-screen p { margin: 0; }
     .rest-remaining { font-size: 2.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -887,8 +888,10 @@
           <option value="20">20分</option>
         </select>
         <button class="button accent" type="submit">決定</button>
+        <button class="button secondary" id="cancelViewingChange" type="button" hidden>戻る</button>
       </form>
     </section>
+    <button class="button secondary viewing-change" id="changeViewingTime" type="button" aria-controls="viewingSetup" hidden>視聴時間を変更</button>
     <section class="preset-panel" id="presetPanel" hidden aria-labelledby="presetHeading">
       <div class="candidate-head" id="presetHead"><h2 id="presetHeading" tabindex="-1">定番の動画</h2></div>
       <div class="preset-list" id="presetList"></div>
@@ -975,6 +978,7 @@
             <span id="selectionCountdown">残り時間 <strong id="selectionTime" role="timer">00:10</strong></span>
             <span class="selection-summary" id="selectionSummary"></span>
           </span>
+          <button class="icon-button" id="changeViewingTimeBottom" type="button" title="視聴時間を変更" aria-label="視聴時間を変更" aria-controls="viewingSetup" hidden>&#x25F7;</button>
           <button class="icon-button" id="cancelSelection" type="button" title="選択をやめる" aria-label="選択をやめる" hidden>×</button>
           <button class="icon-button" id="refreshCandidatesBottom" type="button" title="候補を入れ替える" aria-label="下部の候補入れ替え">↻</button>
           <button class="button accent" id="playSelection" type="button" disabled>再生する</button>
@@ -1024,7 +1028,7 @@
       'yearFrom','yearTo','libraryFilter','grid','empty','errorBox','candidateCount','refreshCandidates',
       'candidatePanel','candidateHead','candidateHeading','presetPanel','presetHead','presetHeading','presetList','selectionDock','selectionCountdown','selectionTime','selectionSummary','refreshCandidatesBottom','playSelection','cancelSelection',
       'watchArea','playerProgress','playerTitle','playerMeta','playerMessage','resumeQuest',
-      'viewingSetup','viewingForm','viewingMinutes','viewingRemaining','viewingNotice',
+      'viewingSetup','viewingForm','viewingMinutes','viewingRemaining','viewingNotice','changeViewingTime','changeViewingTimeBottom','cancelViewingChange',
       'pauseQuest','seekForward','retryPlayer','nextVideo','endQuest','backToPresets','watchPresets','watchPresetList','cooldown','lockTitle','lockRemaining','unlockTime',
       'presetTimer','presetTimerFields','presetTimerMinutes','presetRestMinutes','presetTimerCancel','presetTimerRemaining',
       'restScreen','restTitle','restRemaining','restUnlockTime'
@@ -1040,6 +1044,7 @@
     let archiveNextPageToken = '';
     let state = loadState();
     let quest = readQuest();
+    let editingViewingTime = false;
     let focusSchedule = readFocusSchedule();
     let restApplied = false;
     let selectionMessage = '';
@@ -1216,6 +1221,9 @@
     }
     function renderSelectionControls(selecting) {
       const untimed = selecting && isUntimedSelection();
+      const canEditTime = canChangeViewingTime() && !editingViewingTime;
+      els.changeViewingTime.hidden = !canEditTime || selecting;
+      els.changeViewingTimeBottom.hidden = !canEditTime || !selecting;
       els.presetPanel.hidden = isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !hasSelection()));
       els.candidatePanel.hidden = !selecting;
       els.selectionDock.hidden = !selecting;
@@ -1372,7 +1380,12 @@
       const [hour, minute] = EVENING_CLOCK.format(timestamp).split(':').map(Number);
       return hour * 60 + minute;
     }
+    function canChangeViewingTime() {
+      return validViewingMinutes(quest.viewingMinutes) && !quest.viewingUntil
+        && !playbackOpened && !isFullLockActive() && !isRestDue();
+    }
     function needsViewingTime() {
+      if (editingViewingTime && canChangeViewingTime()) return true;
       return !isFullLockActive() && !quest.viewingMinutes && tokyoMinutes() >= 19 * 60
         && (quest.phase !== 'running' || !playbackOpened);
     }
@@ -1380,17 +1393,30 @@
       els.viewingRemaining.hidden = !quest.viewingUntil;
       if (quest.viewingUntil) els.viewingRemaining.textContent = '視聴 残り ' + timerText(quest.viewingUntil);
     }
-    function setViewingTime(minutes) {
-      if (!needsViewingTime() || isRestDue() || !validViewingMinutes(minutes)) return false;
-      const previous = quest;
-      quest = { ...quest, viewingMinutes: minutes, selectionUntil: 0, selectionUntimed: false };
-      if (!saveQuest()) { quest = previous; return false; }
-      els.viewingNotice.hidden = true;
+    function openViewingTimeEditor() {
+      if (!canChangeViewingTime() || editingViewingTime) return false;
+      editingViewingTime = true;
+      renderPhase();
+      els.viewingMinutes.focus();
+      return true;
+    }
+    function closeViewingTimeEditor() {
+      editingViewingTime = false;
       renderPhase();
       if (quest.phase === 'planning') render();
       if (quest.phase === 'running') els.resumeQuest.focus();
+      else if (isSelecting()) els.candidateHeading.focus();
       else if (!els.startQuest.hidden && !els.planning.hidden && !els.startQuest.disabled) els.startQuest.focus();
       else if (!els.presetPanel.hidden) els.presetHeading.focus();
+    }
+    function setViewingTime(minutes) {
+      if (!needsViewingTime() || isRestDue() || !validViewingMinutes(minutes)) return false;
+      const previous = quest;
+      const selection = editingViewingTime ? {} : { selectionUntil: 0, selectionUntimed: false };
+      quest = { ...quest, ...selection, viewingMinutes: minutes };
+      if (!saveQuest()) { quest = previous; return false; }
+      els.viewingNotice.hidden = true;
+      closeViewingTimeEditor();
       return true;
     }
     function renderPresetTimer() {
@@ -1477,11 +1503,13 @@
     }
     function renderPhase() {
       if (quest.phase !== 'running') playbackOpened = false;
+      if (!canChangeViewingTime()) editingViewingTime = false;
       const watchingPreset = isPresetPlayback();
       const needsTime = needsViewingTime();
       renderCooldown();
-      if (needsTime && els.viewingSetup.hidden) els.viewingMinutes.value = String(MIN_VIEWING_MINUTES);
+      if (needsTime && els.viewingSetup.hidden) els.viewingMinutes.value = String(editingViewingTime ? quest.viewingMinutes : MIN_VIEWING_MINUTES);
       els.viewingSetup.hidden = !needsTime;
+      els.cancelViewingChange.hidden = !editingViewingTime;
       els.planning.hidden = needsTime || quest.phase !== 'planning';
       els.catalog.hidden = needsTime || quest.phase !== 'planning';
       els.watchArea.hidden = needsTime || quest.phase !== 'running';
@@ -2153,6 +2181,9 @@
     els.startQuest.addEventListener('click', () => isSelecting() ? startQuest() : beginSelection());
     els.playSelection.addEventListener('click', startQuest);
     els.cancelSelection.addEventListener('click', cancelSelection);
+    els.changeViewingTime.addEventListener('click', openViewingTimeEditor);
+    els.changeViewingTimeBottom.addEventListener('click', openViewingTimeEditor);
+    els.cancelViewingChange.addEventListener('click', () => { if (editingViewingTime) closeViewingTimeEditor(); });
     els.viewingForm.addEventListener('submit', event => {
       event.preventDefault();
       setViewingTime(Number(els.viewingMinutes.value));
