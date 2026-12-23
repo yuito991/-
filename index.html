@@ -789,6 +789,9 @@
     .candidate-head h2 { margin: 0; font-size: 1rem; }
     .candidate-head span { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
     .candidate-actions { display: flex; align-items: center; gap: 12px; }
+    .channels { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); max-width: 400px; gap: 8px; margin-bottom: 18px; }
+    .channels .button { padding: 0 6px; }
+    .channels [aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
     .preset-panel { margin-bottom: 18px; }
     .preset-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 8px; }
     .preset-button { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); text-align: left; }
@@ -870,6 +873,10 @@
       </div>
       <button class="button secondary" id="installApp" type="button" hidden>アプリをインストール</button>
     </header>
+    <div class="channels" id="channels" role="group" aria-label="YouTubeチャンネル" hidden>
+      <button type="button" class="button secondary" id="fischers" aria-pressed="true">フィッシャーズ</button>
+      <button type="button" class="button secondary" id="yarlens" aria-pressed="false">ヤーレンズ</button>
+    </div>
     <section class="cooldown" id="cooldown" hidden aria-labelledby="lockTitle">
       <h2 id="lockTitle" tabindex="-1">視聴リストのロック中</h2>
       <p class="cooldown-time" id="lockRemaining">30:00</p>
@@ -945,7 +952,7 @@
     <section class="error-box hidden" id="errorBox" role="alert"></section>
     <div id="catalog">
       <section class="setup" id="setup">
-        <div><h2>YouTube Data API キー</h2><p>フィッシャーズの動画一覧を追加する場合に必要です。</p></div>
+        <div><h2>YouTube Data API キー</h2><p>両チャンネル共通のキーで動画一覧を取得できます。定番の動画はキーなしで視聴できます。</p></div>
         <div class="key-row">
           <input class="input" id="apiKey" type="password" autocomplete="off" placeholder="APIキーを入力" aria-label="APIキー">
           <button class="button accent" id="saveKey" type="button">保存して取得</button>
@@ -996,9 +1003,11 @@
 
     const MIN_YEAR = 2016;
     const MIN_DATE = new Date(MIN_YEAR + '-01-01T00:00:00Z');
-    const UPLOADS_PLAYLIST = 'UUibEhpu5HP45-w7Bq1ZIulw';
+    const CHANNELS = {
+      fischers: { playlist: 'UUibEhpu5HP45-w7Bq1ZIulw', cache: 'fischers2017ViewerCacheV5' },
+      yarlens: { playlist: 'UUsvQg7ihb2U10RBNNKK6ZPw', cache: 'yarlensViewerCacheV1' }
+    };
     const STORAGE_KEY = 'fischers2017ViewerApiKey';
-    const CACHE_KEY = 'fischers2017ViewerCacheV5';
     const STATE_KEY = 'fischers2017ViewerState';
     const QUEST_KEY = 'fischersQuestV1';
     const LOCK_KEY = 'fischersQuestLockUntilV1';
@@ -1014,16 +1023,38 @@
     const MAX_VIEWING_MINUTES = 20;
     const UNTIMED_AFTER = 20 * 60 + 30;
     const EVENING_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    const PRESET_VIDEOS = new Map([
+    function presets(entries) {
+      return new Map(entries.map(([id, title, durationSeconds]) => [id, {
+        id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+      }]));
+    }
+    CHANNELS.yarlens.presets = presets([
+      ['CKTX8S7wLcU', 'ヤーレンズ 漫才「和菓子屋さん」', 870],
+      ['nNJyRswJsio', 'ヤーレンズ 漫才「パン屋さん」', 549],
+      ['nZ-4XQtfVa4', 'ヤーレンズ 漫才「道案内」', 587],
+      ['Z4j4TR9Gmzo', 'ヤーレンズ 漫才「旅館」', 602],
+      ['Zh8rJHNJ1So', 'ヤーレンズ 漫才「楽器屋さん」', 723],
+      ['VNRgkKMTyO8', 'ヤーレンズ 漫才「あれ、お前か」', 399]
+    ]);
+    CHANNELS.fischers.presets = presets([
       ['VtKYjNo8IXI', 'ぼっち大学生だったシルクの学校生活を、もう一度...', 583],
       ['ZNWfZclu72c', '【本気】超集中モードで８時間の動画を編集するシルクロード', 779],
       ['ru_Bny5k-NY', '【仕事人】最速の編集者は何時間でメイン動画作り終えるのか！？', 852],
       ['80mAjV1XUUc', '【作業用】１時間半編集するんでシルクと一緒に頑張ろう。', 5403],
       ['AV7LET05IsU', '700万人突破ライブ！！！', 9990],
       ['GufBjf0AvuU', '【生放送】引っ越したのでみんなでお話しましょう！', 7693]
-    ].map(([id, title, durationSeconds]) => [id, { id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }]));
+    ]);
+    function savedChannel() {
+      try {
+        if (JSON.parse(localStorage.getItem(QUEST_KEY) || 'null')?.channel === 'yarlens') return 'yarlens';
+      } catch {}
+      return 'fischers';
+    }
+    let channel = savedChannel();
+    let PRESET_VIDEOS = CHANNELS[channel].presets;
+    let catalogVersion = 0;
     const els = Object.fromEntries([
-      'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
+      'app','channels','fischers','yarlens','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
       'retryDurations','questList','catalog','setup','apiKey','saveKey','refresh','query',
       'yearFrom','yearTo','libraryFilter','grid','empty','errorBox','candidateCount','refreshCandidates',
       'candidatePanel','candidateHead','candidateHeading','presetPanel','presetHead','presetHeading','presetList','selectionDock','selectionCountdown','selectionTime','selectionSummary','refreshCandidatesBottom','playSelection','cancelSelection',
@@ -1093,7 +1124,7 @@
         const viewingUntil = Number.isInteger(savedMinutes) && savedMinutes >= 10 && savedMinutes <= MAX_VIEWING_MINUTES
           && Number.isFinite(data.viewingUntil) && data.viewingUntil > 0 ? data.viewingUntil : 0;
         const viewingMinutes = viewingUntil || validViewingMinutes(savedMinutes) ? savedMinutes : 0;
-        if (data?.channel && data.channel !== 'fischers') {
+        if (data?.channel && !Object.hasOwn(CHANNELS, data.channel)) {
           return { ...emptyQuest(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil, viewingMinutes, viewingUntil };
         }
         const items = (Array.isArray(data?.items) ? data.items : [])
@@ -1120,7 +1151,7 @@
     }
     function saveQuest() {
       try {
-        localStorage.setItem(QUEST_KEY, JSON.stringify(quest));
+        localStorage.setItem(QUEST_KEY, JSON.stringify({ ...quest, channel }));
         return true;
       } catch {
         showError('クエストを保存できません。ブラウザの保存容量を確認して再試行してください。');
@@ -1224,6 +1255,7 @@
       const canEditTime = canChangeViewingTime() && !editingViewingTime;
       els.changeViewingTime.hidden = !canEditTime || selecting;
       els.changeViewingTimeBottom.hidden = !canEditTime || !selecting;
+      els.channels.hidden = isFullLockActive() || quest.phase === 'running' || hasSelection() || quest.items.length > 0;
       els.presetPanel.hidden = isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !hasSelection()));
       els.candidatePanel.hidden = !selecting;
       els.selectionDock.hidden = !selecting;
@@ -1906,12 +1938,12 @@
       });
 
       try {
-        localStorage.setItem(CACHE_KEY, payload());
+        localStorage.setItem(CHANNELS[channel].cache, payload());
         return true;
       } catch {
         allVideos = allVideos.map(video => ({ ...video, description: '' }));
         try {
-          localStorage.setItem(CACHE_KEY, payload());
+          localStorage.setItem(CHANNELS[channel].cache, payload());
           return true;
         } catch {
           return false;
@@ -1978,6 +2010,8 @@
         return;
       }
 
+      // Ignore any response still in flight when the user changes channels.
+      const version = catalogVersion;
       setLoading(true);
       const hasCache = allVideos.length > 0;
       const canStopAtCache = hasCache && archiveComplete;
@@ -1994,12 +2028,13 @@
         while (!reachedBeforeMinDate) {
           const data = await apiGet('playlistItems', {
             part: 'snippet,contentDetails',
-            playlistId: UPLOADS_PLAYLIST,
+            playlistId: CHANNELS[channel].playlist,
             maxResults: 50,
             pageToken,
             key: apiKey
           });
 
+          if (version !== catalogVersion) return;
           for (const item of data.items || []) {
             const publishedAt = item.contentDetails?.videoPublishedAt || item.snippet?.publishedAt;
             if (!publishedAt) continue;
@@ -2056,9 +2091,9 @@
         populateYears();
         render();
       } catch (error) {
-        showError(`取得に失敗しました: ${error.message}`);
+        if (version === catalogVersion) showError(`取得に失敗しました: ${error.message}`);
       } finally {
-        setLoading(false);
+        if (version === catalogVersion) setLoading(false);
       }
     }
 
@@ -2134,12 +2169,52 @@
     }
 
 
+    function renderChannels() {
+      for (const id of Object.keys(CHANNELS)) {
+        els[id].setAttribute('aria-pressed', String(channel === id));
+      }
+      els.presetList.innerHTML = [...PRESET_VIDEOS.values()].map(video => presetButton(video)).join('');
+    }
+    function switchChannel(next) {
+      if (next === channel || !Object.hasOwn(CHANNELS, next) || isFullLockActive() || isRestDue()
+          || quest.phase === 'running' || hasSelection() || quest.items.length || durationBusy) return;
+      // Another tab may be playing a preset while this tab still shows the list.
+      const saved = readQuest();
+      if (saved.phase === 'running' || saved.selectionUntil || saved.selectionUntimed || saved.items.length) {
+        showError('別のタブで動画を選択中または再生中です。一覧に戻ってから切り替えてください。');
+        return;
+      }
+      const previous = channel;
+      channel = next;
+      if (!saveQuest()) { channel = previous; return; }
+      catalogVersion++;
+      setLoading(false);
+      PRESET_VIDEOS = CHANNELS[channel].presets;
+      allVideos = [];
+      archiveComplete = false;
+      archiveNextPageToken = '';
+      lastCacheSavedAt = '';
+      candidateIds = [];
+      candidateFilterKey = '';
+      shownCandidateIds.clear();
+      durationErrors.clear();
+      selectionMessage = '';
+      els.query.value = '';
+      els.yearFrom.value = String(MIN_YEAR);
+      els.yearTo.value = els.libraryFilter.value = 'all';
+      showError('');
+      renderChannels();
+      restoreCache();
+    }
+    for (const id of Object.keys(CHANNELS)) {
+      els[id].addEventListener('click', () => switchChannel(id));
+    }
     function restoreCache() {
       try {
         clearLegacyCaches();
         const key = localStorage.getItem(STORAGE_KEY);
         if (key) { els.apiKey.value = key; els.setup.classList.add('hidden'); }
-        const data = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+        const data = JSON.parse(localStorage.getItem(CHANNELS[channel].cache) || 'null');
         if (Array.isArray(data?.videos)) {
           lastCacheSavedAt = data.savedAt || '';
           archiveComplete = Boolean(data.archiveComplete);
@@ -2231,6 +2306,10 @@
         return;
       }
       if (event.key !== QUEST_KEY && event.key !== LOCK_KEY && event.key !== FULL_LOCK_KEY) return;
+      if (event.key === QUEST_KEY && savedChannel() !== channel && quest.phase !== 'running') {
+        location.reload();
+        return;
+      }
       const next = readQuest();
       if (next.viewingUntil && (!quest.viewingUntil || next.viewingUntil < quest.viewingUntil)) {
         quest.viewingMinutes = next.viewingMinutes;
@@ -2262,7 +2341,7 @@
     });
     document.addEventListener('visibilitychange', tick);
     els.yearFrom.value = '';
-    els.presetList.innerHTML = [...PRESET_VIDEOS.values()].map(video => presetButton(video)).join('');
+    renderChannels();
     renderRest(0);
     restoreCache();
     updateRest();

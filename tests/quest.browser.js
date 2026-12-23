@@ -41,7 +41,13 @@ async page => {
   }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://127.0.0.1:8876/?channel=milk', { waitUntil: 'domcontentloaded' });
-  check(await page.getByRole('navigation', { name: 'YouTubeチャンネル' }).count() === 0, 'Legacy channel URLs open the Fischer-only app');
+  check(await page.locator('#fischers').getAttribute('aria-pressed') === 'true', 'Unknown channels default to Fischer’s');
+  await page.getByRole('button', { name: 'ヤーレンズ', exact: true }).click();
+  check(await page.locator('#presetList button:visible').count() === 6, 'Six Yarlens presets are available without a key');
+  check(await page.locator('#presetList').innerText().then(text => text.includes('和菓子屋さん')), 'Yarlens presets replace Fischer’s');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  check(await page.locator('#yarlens').getAttribute('aria-pressed') === 'true', 'Channel survives reload');
+  await page.locator('#fischers').click();
   check(await page.locator('#presetList button:visible').count() === 6, 'Six presets shown before selection');
   check(await page.locator('#selectionDock').isHidden(), 'No timer until selection starts');
   await page.screenshot({ path: 'output/playwright/quest-mobile-presets.png' });
