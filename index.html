@@ -1042,6 +1042,20 @@
       ['AV7LET05IsU', '700万人突破ライブ！！！', 9990],
       ['GufBjf0AvuU', '【生放送】引っ越したのでみんなでお話しましょう！', 7693]
     ].map(([id, title, durationSeconds]) => [id, { id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }]));
+    const DEFAULT_RECOVERY_VIDEOS = new Map([
+      ['EE3av9uzrZs', '【危険】熱すぎるラーメンを友人に全部かけられたらドッキリ', 463],
+      ['v9a5bsC8uJk', '【ドッキリ】洗車後の車でタマゴ20個ぶちまけたら大絶叫した！！', 317],
+      ['d6ySodraX_I', 'ストレスが溜まってきたのでトイレットペーパーぶん投げますｗｗｗ', 432],
+      ['M7oMvlnjN98', 'フィッシャーズがUUUM運動会で本気見せてやるぜ！！', 575],
+      ['MYiTg539l_c', '英語禁止メイドカフェがおもしろすぎてご主人様大混乱だった件www', 651],
+      ['8fV4_iu2q3s', 'シルクロード（YouTuber）を1日密着してみたら変人だった', 360],
+      ['Lsvmd7Kys3k', '救急車で搬送された。', 344],
+      ['4mQ8pKTBbmA', '弁当100種類食べれるまで帰れません！ヒカキン×フィッシャーズで語りまくる動画！', 1777],
+      ['Q76v8IMsmf0', 'ヒカキン流コンビニ爆買いwww【プライベート・日常】', 496],
+      ['-Rf1wE_mmNI', 'ヒカキン密着24時 〜YouTuberの裏側〜', 730],
+      ['1s_29igEqcs', 'カフェで全メニュー食べきるまで帰れませんwww', 1003],
+      ['ETAbAOo6IXA', 'ユーチューバーオールスターでコスプレして渋谷出没したらヤバかったw', 780]
+    ].map(([id, title, durationSeconds]) => [id, recoveryEntry({ id, title, durationSeconds })]));
     const els = Object.fromEntries([
       'viewingHeading','recoverySettings','recoveryOptions','recoveryCount','recoveryEmpty','toggleRecovery','watchPresetHeading','sleepControls','sleepFive','sleepTen',
       'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
@@ -1408,11 +1422,17 @@
       return tokyoMinutes() >= RECOVERY_AFTER;
     }
     function readRecoveryVideos() {
-      const saved = new Map();
+      const saved = new Map(DEFAULT_RECOVERY_VIDEOS);
       try {
-        const entries = JSON.parse(localStorage.getItem(RECOVERY_KEY) || '[]');
+        const data = JSON.parse(localStorage.getItem(RECOVERY_KEY) || '[]');
+        // Earlier releases stored only the user's additions as an array.
+        const entries = Array.isArray(data) ? data : data?.added;
+        if (Array.isArray(data?.removed)) {
+          for (const id of data.removed) saved.delete(id);
+        }
+        if (!Array.isArray(entries)) return saved;
         for (const video of entries) {
-          if (typeof video?.id !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(video.id)
+          if (typeof video?.id !== 'string' || DEFAULT_RECOVERY_VIDEOS.has(video.id) || !/^[a-zA-Z0-9_-]{11}$/.test(video.id)
             || typeof video.title !== 'string' || !Number.isFinite(video.durationSeconds) || video.durationSeconds <= 0) continue;
           saved.set(video.id, recoveryEntry(video));
         }
@@ -1424,7 +1444,9 @@
     }
     function saveRecoveryVideos() {
       try {
-        localStorage.setItem(RECOVERY_KEY, JSON.stringify([...recoveryVideos.values()]));
+        const added = [...recoveryVideos.values()].filter(video => !DEFAULT_RECOVERY_VIDEOS.has(video.id));
+        const removed = [...DEFAULT_RECOVERY_VIDEOS.keys()].filter(id => !recoveryVideos.has(id));
+        localStorage.setItem(RECOVERY_KEY, JSON.stringify({ added, removed }));
         return true;
       } catch {
         showError('回復動画を保存できません。端末の空き容量を確認してください。');
@@ -1432,7 +1454,7 @@
       }
     }
     function recoveryChoices() {
-      const choices = new Map(PRESET_VIDEOS);
+      const choices = new Map([...DEFAULT_RECOVERY_VIDEOS, ...PRESET_VIDEOS]);
       for (const video of allVideos) {
         if (state.watched.has(video.id) && !video.isShort && video.durationSeconds) choices.set(video.id, video);
       }

@@ -2,6 +2,7 @@ async page => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const first = 'aaaaaaaaaaa';
   const second = 'bbbbbbbbbbb';
+  const approved = ["EE3av9uzrZs","v9a5bsC8uJk","d6ySodraX_I","M7oMvlnjN98","MYiTg539l_c","8fV4_iu2q3s","Lsvmd7Kys3k","4mQ8pKTBbmA","Q76v8IMsmf0","-Rf1wE_mmNI","1s_29igEqcs","ETAbAOo6IXA"];
   const secondPreset = 'ZNWfZclu72c';
   const workVideo = '80mAjV1XUUc';
   const milestoneLive = 'AV7LET05IsU';
@@ -34,7 +35,7 @@ async page => {
         getCurrentTime(){return this.state===1?Math.min(this.getDuration(),(Date.now()-this.start)/1000):this.pos;}
         pauseVideo(){this.pos=this.getCurrentTime();this.state=2;clearTimeout(this.timer);this.events.onStateChange({data:2});}
         getPlayerState(){return this.state;}
-        getDuration(){return {'${first}':583,'${second}':779,'${secondPreset}':779,'${workVideo}':5403,'${milestoneLive}':9990,'${movingLive}':7693}[this.id];}
+        getDuration(){return {'${first}':583,'${second}':779,'${secondPreset}':779,'${workVideo}':5403,'${milestoneLive}':9990,'${movingLive}':7693,'${approved[6]}':344}[this.id];}
         seekTo(value){this.pos=value;if(this.state===1)this.playVideo();}
         destroy(){clearTimeout(this.timer);this.frame.remove();}
       }};window.onYouTubeIframeAPIReady();`
@@ -215,6 +216,8 @@ async page => {
   await page.clock.runFor(1000);
   await page.locator('#viewingForm button[type=submit]').click();
   await page.locator('#recoverySettings summary').click();
+  await page.locator('#recoveryOptions input').first().waitFor();
+  check(await page.locator('#recoveryOptions input:checked').count() === 12, 'All twelve submitted videos are enabled initially');
   await page.locator('#recoveryOptions [data-recovery="' + workVideo + '"]').check();
   await page.locator('#presetList [data-select="' + secondPreset + '"]').click();
   await page.locator('#pauseQuest').waitFor();
@@ -222,7 +225,15 @@ async page => {
   await page.clock.setSystemTime(new Date('2026-11-10T13:00:00Z'));
   await page.clock.runFor(1000);
   check(await page.locator('iframe').count() === 0 && await page.locator('#catalog').isHidden(), '22:00 stops other videos and hides the catalog');
-  check(await page.locator('#presetList button:visible').count() === 1 && await page.locator('#recoverySettings').isHidden(), 'At night only manually registered videos remain');
+  const choices = await page.locator('#presetList button:visible').evaluateAll(buttons => buttons.map(b => b.dataset.select));
+  check(choices.join(',') === [...approved, workVideo].join(',') && await page.locator('#recoverySettings').isHidden(), 'At night only the twelve requested videos and a manual addition remain');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The full recovery list fits on mobile');
+  await page.screenshot({ path: 'output/playwright/recovery-list-mobile.png', fullPage: true });
+  await page.locator('#presetList [data-select="' + approved[6] + '"]').click();
+  await page.locator('#pauseQuest').waitFor();
+  check((await viewingState()).items[0].id === approved[6], 'The second URL in the joined pair opens independently');
+  check((await viewingState()).viewingUntil === originalDeadline, 'Changing to a supplied video cannot extend the timer');
+  await page.locator('#backToPresets').click();
   await page.locator('#presetList [data-select="' + workVideo + '"]').click();
   await page.locator('#pauseQuest').waitFor();
   check((await viewingState()).viewingUntil === originalDeadline, 'Entering night mode does not reset the viewing deadline');
