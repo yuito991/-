@@ -789,15 +789,19 @@
     .candidate-head h2 { margin: 0; font-size: 1rem; }
     .candidate-head span { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
     .candidate-actions { display: flex; align-items: center; gap: 12px; }
-    .channels { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); max-width: 400px; gap: 8px; margin-bottom: 18px; }
-    .channels .button { padding: 0 6px; }
-    .channels [aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
     .preset-panel { margin-bottom: 18px; }
     .preset-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 8px; }
     .preset-button { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); text-align: left; }
     .preset-button img { width: 80px; aspect-ratio: 16/9; object-fit: cover; border-radius: 4px; }
     .preset-title { display: block; font-size: .9rem; font-weight: 700; overflow-wrap: anywhere; }
     .preset-button small { color: var(--muted); }
+    .recovery-settings { margin-top: 12px; color: var(--muted); font-size: .9rem; }
+    .recovery-settings summary { cursor: pointer; padding: 10px 0; color: var(--ink); font-weight: 700; }
+    .recovery-options { display: grid; max-height: 320px; overflow: auto; }
+    .recovery-options label { display: flex; gap: 10px; align-items: center; padding: 10px 4px; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer; }
+    .recovery-options input { flex: 0 0 20px; width: 20px; height: 20px; accent-color: var(--accent); }
+    .sleep-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--line); }
+    .sleep-controls .button { min-height: 44px; }
     .selection-dock { position: fixed; z-index: 20; inset-inline: 0; bottom: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 24px #0002; }
     .selection-dock-inner { max-width: 1220px; margin: auto; display: flex; align-items: center; gap: 8px; }
     .selection-clock { display: grid; gap: 2px; margin-right: auto; color: var(--muted); font-size: .75rem; }
@@ -873,10 +877,6 @@
       </div>
       <button class="button secondary" id="installApp" type="button" hidden>アプリをインストール</button>
     </header>
-    <div class="channels" id="channels" role="group" aria-label="YouTubeチャンネル" hidden>
-      <button type="button" class="button secondary" id="fischers" aria-pressed="true">フィッシャーズ</button>
-      <button type="button" class="button secondary" id="yarlens" aria-pressed="false">ヤーレンズ</button>
-    </div>
     <section class="cooldown" id="cooldown" hidden aria-labelledby="lockTitle">
       <h2 id="lockTitle" tabindex="-1">視聴リストのロック中</h2>
       <p class="cooldown-time" id="lockRemaining">30:00</p>
@@ -902,6 +902,12 @@
     <section class="preset-panel" id="presetPanel" hidden aria-labelledby="presetHeading">
       <div class="candidate-head" id="presetHead"><h2 id="presetHeading" tabindex="-1">定番の動画</h2></div>
       <div class="preset-list" id="presetList"></div>
+      <p class="quest-note" id="recoveryEmpty" hidden>回復動画が未登録です。22時前に「回復動画を選ぶ」から登録できます。</p>
+      <details class="recovery-settings" id="recoverySettings">
+        <summary>回復動画を選ぶ <span id="recoveryCount"></span></summary>
+        <p class="quest-note">22:00以降はチェックした動画だけを表示します。</p>
+        <div class="recovery-options" id="recoveryOptions"></div>
+      </details>
     </section>
     <section class="quest-summary" id="planning" aria-labelledby="questHeading">
       <h2 class="quest-heading" id="questHeading">今回の動画</h2>
@@ -934,6 +940,11 @@
         <button class="button secondary" id="nextVideo" type="button" hidden>次の動画へ</button>
         <button class="button secondary" id="endQuest" type="button" hidden>視聴を終了</button>
         <button class="button secondary" id="backToPresets" type="button" hidden>一覧に戻る</button>
+        <button class="button secondary" id="toggleRecovery" type="button" aria-pressed="false" hidden>回復動画に登録</button>
+      </div>
+      <div class="sleep-controls" id="sleepControls" role="group" aria-label="お休みタイマーを短縮" hidden>
+        <button class="button secondary" id="sleepFive" type="button">5分後に停止</button>
+        <button class="button secondary" id="sleepTen" type="button">10分後に停止</button>
       </div>
       <form class="preset-timer" id="presetTimer" hidden>
         <div class="timer-fields" id="presetTimerFields">
@@ -952,7 +963,7 @@
     <section class="error-box hidden" id="errorBox" role="alert"></section>
     <div id="catalog">
       <section class="setup" id="setup">
-        <div><h2>YouTube Data API キー</h2><p>両チャンネル共通のキーで動画一覧を取得できます。定番の動画はキーなしで視聴できます。</p></div>
+        <div><h2>YouTube Data API キー</h2><p>フィッシャーズの動画一覧を追加する場合に必要です。</p></div>
         <div class="key-row">
           <input class="input" id="apiKey" type="password" autocomplete="off" placeholder="APIキーを入力" aria-label="APIキー">
           <button class="button accent" id="saveKey" type="button">保存して取得</button>
@@ -1003,12 +1014,11 @@
 
     const MIN_YEAR = 2016;
     const MIN_DATE = new Date(MIN_YEAR + '-01-01T00:00:00Z');
-    const CHANNELS = {
-      fischers: { playlist: 'UUibEhpu5HP45-w7Bq1ZIulw', cache: 'fischers2017ViewerCacheV5' },
-      yarlens: { playlist: 'UUsvQg7ihb2U10RBNNKK6ZPw', cache: 'yarlensViewerCacheV1' }
-    };
+    const UPLOADS_PLAYLIST = 'UUibEhpu5HP45-w7Bq1ZIulw';
     const STORAGE_KEY = 'fischers2017ViewerApiKey';
+    const CACHE_KEY = 'fischers2017ViewerCacheV5';
     const STATE_KEY = 'fischers2017ViewerState';
+    const RECOVERY_KEY = 'fischersRecoveryVideosV1';
     const QUEST_KEY = 'fischersQuestV1';
     const LOCK_KEY = 'fischersQuestLockUntilV1';
     const FULL_LOCK_KEY = 'fischersAllVideosLockUntilV1';
@@ -1022,39 +1032,19 @@
     const MIN_VIEWING_MINUTES = 15;
     const MAX_VIEWING_MINUTES = 20;
     const UNTIMED_AFTER = 20 * 60 + 30;
+    const RECOVERY_AFTER = 22 * 60;
     const EVENING_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    function presets(entries) {
-      return new Map(entries.map(([id, title, durationSeconds]) => [id, {
-        id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
-      }]));
-    }
-    CHANNELS.yarlens.presets = presets([
-      ['CKTX8S7wLcU', 'ヤーレンズ 漫才「和菓子屋さん」', 870],
-      ['nNJyRswJsio', 'ヤーレンズ 漫才「パン屋さん」', 549],
-      ['nZ-4XQtfVa4', 'ヤーレンズ 漫才「道案内」', 587],
-      ['Z4j4TR9Gmzo', 'ヤーレンズ 漫才「旅館」', 602],
-      ['Zh8rJHNJ1So', 'ヤーレンズ 漫才「楽器屋さん」', 723],
-      ['VNRgkKMTyO8', 'ヤーレンズ 漫才「あれ、お前か」', 399]
-    ]);
-    CHANNELS.fischers.presets = presets([
+    const PRESET_VIDEOS = new Map([
       ['VtKYjNo8IXI', 'ぼっち大学生だったシルクの学校生活を、もう一度...', 583],
       ['ZNWfZclu72c', '【本気】超集中モードで８時間の動画を編集するシルクロード', 779],
       ['ru_Bny5k-NY', '【仕事人】最速の編集者は何時間でメイン動画作り終えるのか！？', 852],
       ['80mAjV1XUUc', '【作業用】１時間半編集するんでシルクと一緒に頑張ろう。', 5403],
       ['AV7LET05IsU', '700万人突破ライブ！！！', 9990],
       ['GufBjf0AvuU', '【生放送】引っ越したのでみんなでお話しましょう！', 7693]
-    ]);
-    function savedChannel() {
-      try {
-        if (JSON.parse(localStorage.getItem(QUEST_KEY) || 'null')?.channel === 'yarlens') return 'yarlens';
-      } catch {}
-      return 'fischers';
-    }
-    let channel = savedChannel();
-    let PRESET_VIDEOS = CHANNELS[channel].presets;
-    let catalogVersion = 0;
+    ].map(([id, title, durationSeconds]) => [id, { id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }]));
     const els = Object.fromEntries([
-      'app','channels','fischers','yarlens','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
+      'viewingHeading','recoverySettings','recoveryOptions','recoveryCount','recoveryEmpty','toggleRecovery','watchPresetHeading','sleepControls','sleepFive','sleepTen',
+      'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
       'retryDurations','questList','catalog','setup','apiKey','saveKey','refresh','query',
       'yearFrom','yearTo','libraryFilter','grid','empty','errorBox','candidateCount','refreshCandidates',
       'candidatePanel','candidateHead','candidateHeading','presetPanel','presetHead','presetHeading','presetList','selectionDock','selectionCountdown','selectionTime','selectionSummary','refreshCandidatesBottom','playSelection','cancelSelection',
@@ -1074,6 +1064,8 @@
     let archiveComplete = false;
     let archiveNextPageToken = '';
     let state = loadState();
+    let recoveryVideos = readRecoveryVideos();
+    let recoveryHours = isRecoveryTime();
     let quest = readQuest();
     let editingViewingTime = false;
     let focusSchedule = readFocusSchedule();
@@ -1124,7 +1116,7 @@
         const viewingUntil = Number.isInteger(savedMinutes) && savedMinutes >= 10 && savedMinutes <= MAX_VIEWING_MINUTES
           && Number.isFinite(data.viewingUntil) && data.viewingUntil > 0 ? data.viewingUntil : 0;
         const viewingMinutes = viewingUntil || validViewingMinutes(savedMinutes) ? savedMinutes : 0;
-        if (data?.channel && !Object.hasOwn(CHANNELS, data.channel)) {
+        if (data?.channel && data.channel !== 'fischers') {
           return { ...emptyQuest(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil, viewingMinutes, viewingUntil };
         }
         const items = (Array.isArray(data?.items) ? data.items : [])
@@ -1133,7 +1125,8 @@
         const ready = items.length > 0 && items.every(v => v.durationSeconds > 0);
         const running = data?.phase === 'running' && ready
           && Number.isInteger(data.index) && data.index >= 0 && data.index < items.length;
-        const presetMode = Boolean(running && data.presetMode === true && items.length === 1 && PRESET_VIDEOS.has(items[0].id));
+        const presetMode = Boolean(running && data.presetMode === true && items.length === 1
+          && (PRESET_VIDEOS.has(items[0].id) || recoveryVideos.has(items[0].id)));
         if (lockedUntil && !presetMode) return { ...emptyQuest(), phase: 'locked', lockedUntil, viewingMinutes, viewingUntil };
         if (!data) return emptyQuest();
         if (data.phase === 'locked') return { ...emptyQuest(), viewingMinutes, viewingUntil };
@@ -1151,7 +1144,7 @@
     }
     function saveQuest() {
       try {
-        localStorage.setItem(QUEST_KEY, JSON.stringify({ ...quest, channel }));
+        localStorage.setItem(QUEST_KEY, JSON.stringify(quest));
         return true;
       } catch {
         showError('クエストを保存できません。ブラウザの保存容量を確認して再試行してください。');
@@ -1247,7 +1240,7 @@
         && (Date.now() >= quest.selectionUntil || tokyoMinutes() >= UNTIMED_AFTER);
     }
     function isSelecting() {
-      return !isRestDue() && !needsViewingTime() && quest.phase === 'planning'
+      return !isRecoveryTime() && !isRestDue() && !needsViewingTime() && quest.phase === 'planning'
         && (quest.selectionUntil > Date.now() || isUntimedSelection());
     }
     function renderSelectionControls(selecting) {
@@ -1255,8 +1248,7 @@
       const canEditTime = canChangeViewingTime() && !editingViewingTime;
       els.changeViewingTime.hidden = !canEditTime || selecting;
       els.changeViewingTimeBottom.hidden = !canEditTime || !selecting;
-      els.channels.hidden = isFullLockActive() || quest.phase === 'running' || hasSelection() || quest.items.length > 0;
-      els.presetPanel.hidden = isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && !hasSelection()));
+      els.presetPanel.hidden = isFullLockActive() || needsViewingTime() || !(quest.phase === 'locked' || (quest.phase === 'planning' && (isRecoveryTime() || !hasSelection())));
       els.candidatePanel.hidden = !selecting;
       els.selectionDock.hidden = !selecting;
       els.selectionCountdown.hidden = untimed;
@@ -1412,18 +1404,111 @@
       const [hour, minute] = EVENING_CLOCK.format(timestamp).split(':').map(Number);
       return hour * 60 + minute;
     }
+    function isRecoveryTime() {
+      return tokyoMinutes() >= RECOVERY_AFTER;
+    }
+    function readRecoveryVideos() {
+      const saved = new Map();
+      try {
+        const entries = JSON.parse(localStorage.getItem(RECOVERY_KEY) || '[]');
+        for (const video of entries) {
+          if (typeof video?.id !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(video.id)
+            || typeof video.title !== 'string' || !Number.isFinite(video.durationSeconds) || video.durationSeconds <= 0) continue;
+          saved.set(video.id, recoveryEntry(video));
+        }
+      } catch {}
+      return saved;
+    }
+    function recoveryEntry({ id, title, durationSeconds }) {
+      return { id, title, durationSeconds, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` };
+    }
+    function saveRecoveryVideos() {
+      try {
+        localStorage.setItem(RECOVERY_KEY, JSON.stringify([...recoveryVideos.values()]));
+        return true;
+      } catch {
+        showError('回復動画を保存できません。端末の空き容量を確認してください。');
+        return false;
+      }
+    }
+    function recoveryChoices() {
+      const choices = new Map(PRESET_VIDEOS);
+      for (const video of allVideos) {
+        if (state.watched.has(video.id) && !video.isShort && video.durationSeconds) choices.set(video.id, video);
+      }
+      for (const [id, video] of recoveryVideos) choices.set(id, video);
+      return choices;
+    }
+    function setRecoveryVideo(id, enabled) {
+      if (isRecoveryTime() || isFullLockActive() || isRestDue()) return false;
+      const current = quest.phase === 'running' && quest.items[quest.index];
+      const video = current && current.id === id ? current : recoveryChoices().get(id);
+      if (!video || !video.durationSeconds || video.isShort) return false;
+      const previous = recoveryVideos;
+      recoveryVideos = new Map(previous);
+      if (enabled) recoveryVideos.set(id, recoveryEntry(video));
+      else recoveryVideos.delete(id);
+      if (!saveRecoveryVideos()) { recoveryVideos = previous; return false; }
+      renderRecoveryControls(false);
+      return true;
+    }
+    function renderRecoveryControls(updateOptions = true) {
+      const night = isRecoveryTime();
+      const videos = [...(night ? recoveryVideos : PRESET_VIDEOS).values()];
+      const heading = night ? '回復動画' : '定番の動画';
+      els.viewingHeading.textContent = night ? 'お休みタイマー' : '今回の視聴時間';
+      els.presetHeading.textContent = els.watchPresetHeading.textContent = heading;
+      els.presetList.innerHTML = videos.map(video => presetButton(video)).join('');
+      els.recoveryEmpty.hidden = !night || videos.length > 0;
+      els.recoverySettings.hidden = night;
+      els.recoveryCount.textContent = '（' + recoveryVideos.size + '本）';
+      if (night) {
+        els.recoverySettings.open = false;
+        els.recoveryOptions.innerHTML = '';
+      } else if (updateOptions && els.recoverySettings.open) {
+        els.recoveryOptions.innerHTML = [...recoveryChoices().values()].map(video =>
+          '<label><input type="checkbox" data-recovery="' + escapeHtml(video.id) + '"'
+          + (recoveryVideos.has(video.id) ? ' checked' : '') + '>' + escapeHtml(video.title) + '</label>').join('');
+      }
+      const running = quest.phase === 'running';
+      els.toggleRecovery.hidden = night || !running;
+      if (running) {
+        const video = quest.items[quest.index];
+        const marked = recoveryVideos.has(video.id);
+        els.toggleRecovery.setAttribute('aria-pressed', String(marked));
+        els.toggleRecovery.textContent = marked ? '回復動画から外す' : '回復動画に登録';
+        if (isPresetPlayback()) els.watchPresetList.innerHTML = videos.map(v => presetButton(v, video.id)).join('');
+      }
+      els.sleepControls.hidden = !night || !running || !quest.viewingUntil;
+    }
     function canChangeViewingTime() {
-      return validViewingMinutes(quest.viewingMinutes) && !quest.viewingUntil
+      return (!isRecoveryTime() || recoveryVideos.size > 0) && validViewingMinutes(quest.viewingMinutes) && !quest.viewingUntil
         && !playbackOpened && !isFullLockActive() && !isRestDue();
     }
     function needsViewingTime() {
+      if (isRecoveryTime() && !recoveryVideos.size && quest.phase !== 'running') return false;
       if (editingViewingTime && canChangeViewingTime()) return true;
       return !isFullLockActive() && !quest.viewingMinutes && tokyoMinutes() >= 19 * 60
         && (quest.phase !== 'running' || !playbackOpened);
     }
     function renderViewingRemaining() {
       els.viewingRemaining.hidden = !quest.viewingUntil;
-      if (quest.viewingUntil) els.viewingRemaining.textContent = '視聴 残り ' + timerText(quest.viewingUntil);
+      if (quest.viewingUntil) {
+        els.viewingRemaining.textContent = (isRecoveryTime() ? 'お休みタイマー 残り ' : '視聴 残り ') + timerText(quest.viewingUntil);
+        const remaining = quest.viewingUntil - Date.now();
+        els.sleepFive.disabled = remaining <= 5 * 60000;
+        els.sleepTen.disabled = remaining <= 10 * 60000;
+      }
+    }
+    function shortenSleepTimer(minutes) {
+      if (!isRecoveryTime() || !isPresetPlayback() || isRestDue() || ![5, 10].includes(minutes)) return false;
+      const until = Date.now() + minutes * 60000;
+      if (!quest.viewingUntil || until >= quest.viewingUntil) return false;
+      const previous = quest;
+      quest = { ...quest, viewingUntil: until };
+      if (!saveQuest()) { quest = previous; return false; }
+      renderViewingRemaining();
+      return true;
     }
     function openViewingTimeEditor() {
       if (!canChangeViewingTime() || editingViewingTime) return false;
@@ -1462,7 +1547,7 @@
       }
     }
     function setPresetTimer(focusMinutes, restMinutes) {
-      if (!isPresetPlayback() || focusSchedule || isRestDue()
+      if (isRecoveryTime() || !isPresetPlayback() || focusSchedule || isRestDue()
         || ![focusMinutes, restMinutes].every(minutes => Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440)) return false;
       const focusAt = Date.now() + focusMinutes * 60000;
       if (!saveFocusSchedule({ focusAt, restAt: focusAt + restMinutes * 60000 })) return false;
@@ -1538,17 +1623,19 @@
       if (!canChangeViewingTime()) editingViewingTime = false;
       const watchingPreset = isPresetPlayback();
       const needsTime = needsViewingTime();
+      const night = isRecoveryTime();
+      renderRecoveryControls();
       renderCooldown();
       if (needsTime && els.viewingSetup.hidden) els.viewingMinutes.value = String(editingViewingTime ? quest.viewingMinutes : MIN_VIEWING_MINUTES);
       els.viewingSetup.hidden = !needsTime;
       els.cancelViewingChange.hidden = !editingViewingTime;
-      els.planning.hidden = needsTime || quest.phase !== 'planning';
-      els.catalog.hidden = needsTime || quest.phase !== 'planning';
+      els.planning.hidden = night || needsTime || quest.phase !== 'planning';
+      els.catalog.hidden = night || needsTime || quest.phase !== 'planning';
       els.watchArea.hidden = needsTime || quest.phase !== 'running';
       renderViewingRemaining();
       els.backToPresets.hidden = !watchingPreset;
-      els.watchPresets.hidden = !watchingPreset;
-      els.presetTimer.hidden = !watchingPreset;
+      els.watchPresets.hidden = !watchingPreset || (night && recoveryVideos.size <= 1);
+      els.presetTimer.hidden = night || !watchingPreset;
       if (watchingPreset) renderPresetTimer();
       els.nextVideo.hidden = quest.phase !== 'running' || quest.index + 1 >= quest.items.length;
       els.endQuest.hidden = !canEndQuest();
@@ -1558,14 +1645,13 @@
         els.playerProgress.textContent = (quest.index + 1) + ' / ' + quest.items.length + ' 本';
         els.playerTitle.textContent = video.title;
         els.playerMeta.textContent = formatDuration(video.durationSeconds);
-        if (watchingPreset) els.watchPresetList.innerHTML = [...PRESET_VIDEOS.values()].map(preset => presetButton(preset, video.id)).join('');
       }
     }
     function hasQueueCandidates() {
       return allVideos.some(video => !video.isShort && !PRESET_VIDEOS.has(video.id));
     }
     function beginSelection() {
-      if (isRestDue() || needsViewingTime() || quest.phase !== 'planning' || isSelecting()) return;
+      if (isRecoveryTime() || isRestDue() || needsViewingTime() || quest.phase !== 'planning' || isSelecting()) return;
       if (!quest.items.length && !hasQueueCandidates()) return;
       if (hasSelection() && !quest.items.some(v => durationErrors.has(v.id))) return;
       const previous = quest;
@@ -1590,7 +1676,7 @@
       els.startQuest.focus();
     }
     function finishSelectionIfDue() {
-      if (isRestDue() || needsViewingTime()) return false;
+      if (isRecoveryTime() || isRestDue() || needsViewingTime()) return false;
       if (quest.phase !== 'planning' || !quest.selectionUntil || isSelecting()) return false;
       if (!quest.items.length) {
         quest.selectionUntil = 0;
@@ -1607,7 +1693,7 @@
       return startPlayback(quest.items);
     }
     function playPreset(id) {
-      const video = PRESET_VIDEOS.get(id);
+      const video = (isRecoveryTime() ? recoveryVideos : PRESET_VIDEOS).get(id);
       const canStart = quest.phase === 'locked' || (quest.phase === 'planning' && !hasSelection());
       const canSwitch = quest.phase === 'running' && quest.presetMode && quest.items[quest.index].id !== id;
       if (!video || (!canStart && !canSwitch)) return false;
@@ -1635,6 +1721,7 @@
       return true;
     }
     function startPlayback(items, presetMode = false) {
+      if (isRecoveryTime() && (!presetMode || items.length !== 1 || !recoveryVideos.has(items[0]?.id))) return false;
       if (finishViewingIfDue() || isFullLockActive() || isRestDue() || needsViewingTime() || !items.length || items.some(v => !v.durationSeconds)) return false;
       const previousQuest = quest;
       const lockedUntil = presetMode ? previousQuest.lockedUntil : 0;
@@ -1680,6 +1767,7 @@
       return playerAPI;
     }
     async function resumeQuest() {
+      enforceRecoveryHours();
       if (finishViewingIfDue() || isRestDue() || needsViewingTime() || quest.phase !== 'running' || loadingPlayer) return;
       if (player && !playerReady) return;
       if (quest.viewingMinutes && !quest.viewingUntil) {
@@ -1699,6 +1787,7 @@
       els.playerMessage.textContent = 'プレイヤーに接続中';
       try {
         await loadPlayerAPI();
+        enforceRecoveryHours();
         if (generation !== playerGeneration || finishViewingIfDue() || isRestDue() || needsViewingTime() || quest.phase !== 'running') return;
         const origin = /^https?:$/.test(location.protocol) ? location.origin : undefined;
         player = new window.YT.Player('playerMount', {
@@ -1749,6 +1838,7 @@
       els.playerMessage.textContent = message;
     }
     function loadCurrentVideo() {
+      enforceRecoveryHours();
       if (finishViewingIfDue() || isRestDue() || !playerReady || quest.phase !== 'running') return;
       hasPlayed = false;
       handledEnd = false;
@@ -1757,6 +1847,7 @@
       player.loadVideoById({ videoId: quest.items[quest.index].id, startSeconds: quest.checkpoint });
     }
     function onPlayerState(event) {
+      enforceRecoveryHours();
       if (!currentVideoMatches() || finishViewingIfDue() || isRestDue()) return;
       if (event.data === 1) {
         hasPlayed = true;
@@ -1793,7 +1884,7 @@
       saveQuest();
     }
     function advanceQuest() {
-      if (finishViewingIfDue() || isRestDue() || quest.phase !== 'running' || quest.index + 1 >= quest.items.length) return false;
+      if (isRecoveryTime() || finishViewingIfDue() || isRestDue() || quest.phase !== 'running' || quest.index + 1 >= quest.items.length) return false;
       quest.index += 1;
       quest.checkpoint = 0;
       saveQuest();
@@ -1802,7 +1893,7 @@
       return true;
     }
     function canEndQuest() {
-      return !isRestDue() && quest.phase === 'running' && !quest.presetMode && quest.index === quest.items.length - 1;
+      return !isRecoveryTime() && !isRestDue() && quest.phase === 'running' && !quest.presetMode && quest.index === quest.items.length - 1;
     }
     function endQuest() {
       if (finishViewingIfDue() || !canEndQuest()) return false;
@@ -1875,8 +1966,39 @@
       closePlayback(Math.max(quest.lockedUntil, fullLockUntil), fullLockUntil);
       return true;
     }
+    function enforceRecoveryHours() {
+      const night = isRecoveryTime();
+      const changed = night !== recoveryHours;
+      recoveryHours = night;
+      const watching = quest.phase === 'running';
+      const current = watching && quest.items[quest.index];
+      const allowed = current && recoveryVideos.has(current.id) && quest.viewingUntil;
+      const stopOrTrim = night && (watching ? !allowed || !quest.presetMode
+        : quest.phase === 'planning' && (hasSelection() || quest.items.length > 0));
+      if (!changed && !stopOrTrim) return;
+      if (stopOrTrim) {
+        // Discard the daytime queue, never the deadline that is already counting down.
+        if (allowed) {
+          quest = { ...quest, items: [current], index: 0, presetMode: true };
+        } else {
+          const { lockedUntil, viewingMinutes, viewingUntil } = quest;
+          quest = { ...emptyQuest(), phase: lockedUntil > Date.now() ? 'locked' : 'planning', lockedUntil, viewingMinutes, viewingUntil };
+          if (watching) {
+            destroyPlayer();
+            resetPlayerControls();
+          }
+        }
+        saveQuest();
+      }
+      renderPhase();
+      if (quest.phase === 'planning') {
+        render();
+        if (!night) scheduleAutoFetch();
+      }
+    }
     function tick() {
       finishViewingIfDue();
+      enforceRecoveryHours();
       const resting = updateRest();
       if (quest.fullLockUntil && !isFullLockActive()) {
         quest.fullLockUntil = 0;
@@ -1938,12 +2060,12 @@
       });
 
       try {
-        localStorage.setItem(CHANNELS[channel].cache, payload());
+        localStorage.setItem(CACHE_KEY, payload());
         return true;
       } catch {
         allVideos = allVideos.map(video => ({ ...video, description: '' }));
         try {
-          localStorage.setItem(CHANNELS[channel].cache, payload());
+          localStorage.setItem(CACHE_KEY, payload());
           return true;
         } catch {
           return false;
@@ -2002,7 +2124,7 @@
     }
 
     async function fetchVideos() {
-      if (loading || quest.phase !== 'planning') return;
+      if (isRecoveryTime() || loading || quest.phase !== 'planning') return;
       const apiKey = getApiKey();
       if (!apiKey) {
         els.setup.classList.remove('hidden');
@@ -2010,8 +2132,6 @@
         return;
       }
 
-      // Ignore any response still in flight when the user changes channels.
-      const version = catalogVersion;
       setLoading(true);
       const hasCache = allVideos.length > 0;
       const canStopAtCache = hasCache && archiveComplete;
@@ -2028,13 +2148,12 @@
         while (!reachedBeforeMinDate) {
           const data = await apiGet('playlistItems', {
             part: 'snippet,contentDetails',
-            playlistId: CHANNELS[channel].playlist,
+            playlistId: UPLOADS_PLAYLIST,
             maxResults: 50,
             pageToken,
             key: apiKey
           });
 
-          if (version !== catalogVersion) return;
           for (const item of data.items || []) {
             const publishedAt = item.contentDetails?.videoPublishedAt || item.snippet?.publishedAt;
             if (!publishedAt) continue;
@@ -2091,9 +2210,9 @@
         populateYears();
         render();
       } catch (error) {
-        if (version === catalogVersion) showError(`取得に失敗しました: ${error.message}`);
+        showError(`取得に失敗しました: ${error.message}`);
       } finally {
-        if (version === catalogVersion) setLoading(false);
+        setLoading(false);
       }
     }
 
@@ -2169,52 +2288,12 @@
     }
 
 
-    function renderChannels() {
-      for (const id of Object.keys(CHANNELS)) {
-        els[id].setAttribute('aria-pressed', String(channel === id));
-      }
-      els.presetList.innerHTML = [...PRESET_VIDEOS.values()].map(video => presetButton(video)).join('');
-    }
-    function switchChannel(next) {
-      if (next === channel || !Object.hasOwn(CHANNELS, next) || isFullLockActive() || isRestDue()
-          || quest.phase === 'running' || hasSelection() || quest.items.length || durationBusy) return;
-      // Another tab may be playing a preset while this tab still shows the list.
-      const saved = readQuest();
-      if (saved.phase === 'running' || saved.selectionUntil || saved.selectionUntimed || saved.items.length) {
-        showError('別のタブで動画を選択中または再生中です。一覧に戻ってから切り替えてください。');
-        return;
-      }
-      const previous = channel;
-      channel = next;
-      if (!saveQuest()) { channel = previous; return; }
-      catalogVersion++;
-      setLoading(false);
-      PRESET_VIDEOS = CHANNELS[channel].presets;
-      allVideos = [];
-      archiveComplete = false;
-      archiveNextPageToken = '';
-      lastCacheSavedAt = '';
-      candidateIds = [];
-      candidateFilterKey = '';
-      shownCandidateIds.clear();
-      durationErrors.clear();
-      selectionMessage = '';
-      els.query.value = '';
-      els.yearFrom.value = String(MIN_YEAR);
-      els.yearTo.value = els.libraryFilter.value = 'all';
-      showError('');
-      renderChannels();
-      restoreCache();
-    }
-    for (const id of Object.keys(CHANNELS)) {
-      els[id].addEventListener('click', () => switchChannel(id));
-    }
     function restoreCache() {
       try {
         clearLegacyCaches();
         const key = localStorage.getItem(STORAGE_KEY);
         if (key) { els.apiKey.value = key; els.setup.classList.add('hidden'); }
-        const data = JSON.parse(localStorage.getItem(CHANNELS[channel].cache) || 'null');
+        const data = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
         if (Array.isArray(data?.videos)) {
           lastCacheSavedAt = data.savedAt || '';
           archiveComplete = Boolean(data.archiveComplete);
@@ -2224,12 +2303,13 @@
       } catch { showError('保存データの一部を読み込めませんでした。'); }
       populateYears();
       if (finishViewingIfDue()) return;
+      enforceRecoveryHours();
       renderPhase();
       if (!finishSelectionIfDue()) render();
       if (quest.phase === 'planning') { scheduleAutoFetch(); scheduleDurations(); }
     }
     function shouldAutoFetch() {
-      return quest.phase === 'planning' && !loading && Boolean(getApiKey())
+      return !isRecoveryTime() && quest.phase === 'planning' && !loading && Boolean(getApiKey())
         && (!allVideos.length || !archiveComplete || !lastCacheSavedAt || Date.now() - new Date(lastCacheSavedAt).getTime() > AUTO_REFRESH_MS);
     }
     function scheduleAutoFetch(delay = 500) {
@@ -2269,6 +2349,18 @@
     els.nextVideo.addEventListener('click', advanceQuest);
     els.endQuest.addEventListener('click', endQuest);
     els.backToPresets.addEventListener('click', backToPresets);
+    els.recoverySettings.addEventListener('toggle', () => renderRecoveryControls());
+    els.recoveryOptions.addEventListener('change', event => {
+      const checkbox = event.target.closest('[data-recovery]');
+      if (checkbox && !setRecoveryVideo(checkbox.dataset.recovery, checkbox.checked)) renderRecoveryControls();
+    });
+    els.toggleRecovery.addEventListener('click', () => {
+      if (quest.phase !== 'running') return;
+      const id = quest.items[quest.index].id;
+      setRecoveryVideo(id, !recoveryVideos.has(id));
+    });
+    els.sleepFive.addEventListener('click', () => shortenSleepTimer(5));
+    els.sleepTen.addEventListener('click', () => shortenSleepTimer(10));
     els.presetTimer.addEventListener('submit', event => {
       event.preventDefault();
       setPresetTimer(Number(els.presetTimerMinutes.value), Number(els.presetRestMinutes.value));
@@ -2300,16 +2392,18 @@
     window.addEventListener('pagehide', () => { if (quest.phase === 'running') { recordProgress(); saveQuest(); } });
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
     window.addEventListener('storage', event => {
+      if (event.key === RECOVERY_KEY) {
+        recoveryVideos = readRecoveryVideos();
+        enforceRecoveryHours();
+        renderPhase();
+        return;
+      }
       if (event.key === FOCUS_KEY) {
         focusSchedule = readFocusSchedule();
         updateRest();
         return;
       }
       if (event.key !== QUEST_KEY && event.key !== LOCK_KEY && event.key !== FULL_LOCK_KEY) return;
-      if (event.key === QUEST_KEY && savedChannel() !== channel && quest.phase !== 'running') {
-        location.reload();
-        return;
-      }
       const next = readQuest();
       if (next.viewingUntil && (!quest.viewingUntil || next.viewingUntil < quest.viewingUntil)) {
         quest.viewingMinutes = next.viewingMinutes;
@@ -2338,10 +2432,10 @@
         renderPhase();
         render();
       }
+      enforceRecoveryHours();
     });
     document.addEventListener('visibilitychange', tick);
     els.yearFrom.value = '';
-    renderChannels();
     renderRest(0);
     restoreCache();
     updateRest();
