@@ -900,6 +900,10 @@
     </section>
     <button class="button secondary viewing-change" id="changeViewingTime" type="button" aria-controls="viewingSetup" hidden>視聴時間を変更</button>
     <section class="preset-panel" id="presetPanel" hidden aria-labelledby="presetHeading">
+      <section id="naturePanel" aria-labelledby="natureHeading" hidden>
+        <div class="candidate-head"><h2 id="natureHeading" tabindex="-1">自然音</h2></div>
+        <div class="preset-list" id="natureList"></div>
+      </section>
       <div class="candidate-head" id="presetHead"><h2 id="presetHeading" tabindex="-1">定番の動画</h2></div>
       <div class="preset-list" id="presetList"></div>
       <p class="quest-note" id="recoveryEmpty" hidden>回復動画が未登録です。22時前に「回復動画を選ぶ」から登録できます。</p>
@@ -956,7 +960,11 @@
         <output id="presetTimerRemaining" role="timer" hidden></output>
       </form>
       <section class="preset-panel" id="watchPresets" hidden aria-labelledby="watchPresetHeading">
-        <div class="candidate-head"><h2 id="watchPresetHeading">定番の動画</h2></div>
+        <section id="watchNaturePanel" aria-labelledby="watchNatureHeading" hidden>
+          <div class="candidate-head"><h2 id="watchNatureHeading">自然音</h2></div>
+          <div class="preset-list" id="watchNatureList"></div>
+        </section>
+        <div class="candidate-head" id="watchPresetHead"><h2 id="watchPresetHeading">定番の動画</h2></div>
         <div class="preset-list" id="watchPresetList"></div>
       </section>
     </section>
@@ -1056,7 +1064,12 @@
       ['1s_29igEqcs', 'カフェで全メニュー食べきるまで帰れませんwww', 1003],
       ['ETAbAOo6IXA', 'ユーチューバーオールスターでコスプレして渋谷出没したらヤバかったw', 780]
     ].map(([id, title, durationSeconds]) => [id, recoveryEntry({ id, title, durationSeconds })]));
+    const NATURE_VIDEO = recoveryEntry({
+      id: 'uva9CMtXc7Y', title: '【焚き火/睡眠】焚き火の音×水の音「心地よく眠れる音」｜睡眠導入・リラックス・勉強｜自然音/ASMR', durationSeconds: 7200
+    });
+    DEFAULT_RECOVERY_VIDEOS.set(NATURE_VIDEO.id, NATURE_VIDEO);
     const els = Object.fromEntries([
+      'naturePanel','natureHeading','natureList','watchNaturePanel','watchNatureList','watchPresetHead',
       'viewingHeading','recoverySettings','recoveryOptions','recoveryCount','recoveryEmpty','toggleRecovery','watchPresetHeading','sleepControls','sleepFive','sleepTen',
       'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
       'retryDurations','questList','catalog','setup','apiKey','saveKey','refresh','query',
@@ -1476,12 +1489,16 @@
     }
     function renderRecoveryControls(updateOptions = true) {
       const night = isRecoveryTime();
-      const videos = [...(night ? recoveryVideos : PRESET_VIDEOS).values()];
+      const nature = night && recoveryVideos.has(NATURE_VIDEO.id);
+      const videos = [...(night ? recoveryVideos : PRESET_VIDEOS).values()].filter(video => video.id !== NATURE_VIDEO.id);
       const heading = night ? '回復動画' : '定番の動画';
+      els.naturePanel.hidden = els.watchNaturePanel.hidden = !nature;
+      els.natureList.innerHTML = nature ? presetButton(NATURE_VIDEO) : '';
+      els.presetHead.hidden = els.watchPresetHead.hidden = nature && !videos.length;
       els.viewingHeading.textContent = night ? 'お休みタイマー' : '今回の視聴時間';
       els.presetHeading.textContent = els.watchPresetHeading.textContent = heading;
       els.presetList.innerHTML = videos.map(video => presetButton(video)).join('');
-      els.recoveryEmpty.hidden = !night || videos.length > 0;
+      els.recoveryEmpty.hidden = !night || recoveryVideos.size > 0;
       els.recoverySettings.hidden = night;
       els.recoveryCount.textContent = '（' + recoveryVideos.size + '本）';
       if (night) {
@@ -1490,7 +1507,8 @@
       } else if (updateOptions && els.recoverySettings.open) {
         els.recoveryOptions.innerHTML = [...recoveryChoices().values()].map(video =>
           '<label><input type="checkbox" data-recovery="' + escapeHtml(video.id) + '"'
-          + (recoveryVideos.has(video.id) ? ' checked' : '') + '>' + escapeHtml(video.title) + '</label>').join('');
+          + (recoveryVideos.has(video.id) ? ' checked' : '') + '>'
+          + (video.id === NATURE_VIDEO.id ? '自然音：' : '') + escapeHtml(video.title) + '</label>').join('');
       }
       const running = quest.phase === 'running';
       els.toggleRecovery.hidden = night || !running;
@@ -1499,7 +1517,10 @@
         const marked = recoveryVideos.has(video.id);
         els.toggleRecovery.setAttribute('aria-pressed', String(marked));
         els.toggleRecovery.textContent = marked ? '回復動画から外す' : '回復動画に登録';
-        if (isPresetPlayback()) els.watchPresetList.innerHTML = videos.map(v => presetButton(v, video.id)).join('');
+        if (isPresetPlayback()) {
+          els.watchNatureList.innerHTML = nature ? presetButton(NATURE_VIDEO, video.id) : '';
+          els.watchPresetList.innerHTML = videos.map(v => presetButton(v, video.id)).join('');
+        }
       }
       els.sleepControls.hidden = !night || !running || !quest.viewingUntil;
     }
@@ -1546,7 +1567,7 @@
       if (quest.phase === 'running') els.resumeQuest.focus();
       else if (isSelecting()) els.candidateHeading.focus();
       else if (!els.startQuest.hidden && !els.planning.hidden && !els.startQuest.disabled) els.startQuest.focus();
-      else if (!els.presetPanel.hidden) els.presetHeading.focus();
+      else if (!els.presetPanel.hidden) firstPresetHeading().focus();
     }
     function setViewingTime(minutes) {
       if (!needsViewingTime() || isRestDue() || !validViewingMinutes(minutes)) return false;
@@ -1721,6 +1742,9 @@
       if (!video || (!canStart && !canSwitch)) return false;
       return startPlayback([{ ...video }], true);
     }
+    function firstPresetHeading() {
+      return els.naturePanel.hidden ? els.presetHeading : els.natureHeading;
+    }
     function backToPresets() {
       if (finishViewingIfDue() || isRestDue() || quest.phase !== 'running' || !quest.presetMode) return false;
       const previousQuest = quest;
@@ -1736,8 +1760,9 @@
       renderPhase();
       render();
       if (els.viewingSetup.hidden) {
-        els.presetHead.scrollIntoView({ behavior: 'auto', block: 'start' });
-        els.presetHeading.focus();
+        const heading = firstPresetHeading();
+        heading.scrollIntoView({ behavior: 'auto', block: 'start' });
+        heading.focus();
       } else els.viewingMinutes.focus();
       scheduleAutoFetch();
       return true;
@@ -2343,14 +2368,12 @@
       if (target) selectVideo(target.dataset.select);
     }
     els.grid.addEventListener('click', selectFromButton);
-    els.presetList.addEventListener('click', event => {
-      const target = event.target.closest('[data-select]');
-      if (target) playPreset(target.dataset.select);
-    });
-    els.watchPresetList.addEventListener('click', event => {
-      const target = event.target.closest('[data-select]');
-      if (target) playPreset(target.dataset.select);
-    });
+    for (const list of [els.presetList, els.watchPresetList, els.natureList, els.watchNatureList]) {
+      list.addEventListener('click', event => {
+        const target = event.target.closest('[data-select]');
+        if (target) playPreset(target.dataset.select);
+      });
+    }
     els.questList.addEventListener('click', event => {
       const target = event.target.closest('[data-queue]');
       if (target) changeQueue(target.dataset.id, target.dataset.queue);
