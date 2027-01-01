@@ -38,6 +38,7 @@ async page => {
         getPlayerState(){return this.state;}
         getDuration(){return {'${first}':583,'${second}':779,'${secondPreset}':779,'${workVideo}':5403,'${milestoneLive}':9990,'${movingLive}':7693,'${approved[6]}':344,'${nature}':7200}[this.id];}
         seekTo(value){this.pos=value;if(this.state===1)this.playVideo();}
+        stopVideo(){clearTimeout(this.timer);this.state=0;window.testStopCalled=true;}
         destroy(){clearTimeout(this.timer);this.frame.remove();}
       }};window.onYouTubeIframeAPIReady();`
   }));
@@ -223,10 +224,13 @@ async page => {
   await page.locator('#recoveryOptions [data-recovery="' + workVideo + '"]').check();
   await page.locator('#presetList [data-select="' + secondPreset + '"]').click();
   await page.locator('#pauseQuest').waitFor();
-  const originalDeadline = (await viewingState()).viewingUntil;
   await page.clock.setSystemTime(new Date('2026-11-10T13:00:00Z'));
   await page.clock.runFor(1000);
   check(await page.locator('iframe').count() === 0 && await page.locator('#catalog').isHidden(), '22:00 stops other videos and hides the catalog');
+  check(await page.locator('#viewingHeading').innerText() === 'お休みタイマー', 'Nighttime has a separate timer setup');
+  check((await page.locator('#viewingMinutes option').evaluateAll(options => options.map(o => o.value))).join(',') === '15,30,60,120', 'Sleep durations are 15, 30, 60 and 120 minutes');
+  await page.locator('#viewingMinutes').selectOption('120');
+  await page.locator('#viewingForm button[type=submit]').click();
   const choices = await page.locator('#presetList button:visible').evaluateAll(buttons => buttons.map(b => b.dataset.select));
   check(choices.join(',') === [...approved, workVideo].join(',') && await page.locator('#recoverySettings').isHidden(), 'At night only the twelve requested videos and a manual addition remain');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The full recovery list fits on mobile');
@@ -235,7 +239,8 @@ async page => {
   await page.locator('#natureList [data-select="' + nature + '"]').click();
   await page.locator('#pauseQuest').waitFor();
   check((await viewingState()).items[0].id === nature && (await viewingState()).items[0].durationSeconds === 7200, 'The supplied two-hour video opens from the nature group');
-  check((await viewingState()).viewingUntil === originalDeadline, 'Nature playback does not reset the timer');
+  const originalDeadline = (await viewingState()).viewingUntil;
+  check(await page.evaluate(() => quest.sleepMode && Math.abs(quest.viewingUntil-Date.now()-7200000)<5000), 'The two-hour timer is independent of the evening limit');
   check(await page.locator('#watchNatureList [data-select="' + nature + '"]').isDisabled(), 'Currently playing nature video is marked');
   await page.locator('#watchPresetList [data-select="' + approved[6] + '"]').click();
   await page.locator('#pauseQuest').waitFor();
@@ -246,16 +251,21 @@ async page => {
   await page.locator('#presetList [data-select="' + workVideo + '"]').click();
   await page.locator('#pauseQuest').waitFor();
   check((await viewingState()).viewingUntil === originalDeadline, 'Entering night mode does not reset the viewing deadline');
-  await page.locator('#sleepFive').click();
+  await page.locator('#sleepMinutes').selectOption('30');
+  await page.locator('#sleepControls button[type=submit]').click();
   const sleepUntil = (await viewingState()).viewingUntil;
   check(await page.locator('#viewingRemaining').innerText().then(s => s.includes('お休みタイマー')), 'Sleep countdown is shown');
-  check(await page.locator('#sleepTen').isDisabled(), 'The sleep deadline cannot be extended');
+  check(await page.evaluate(() => Math.abs(quest.viewingUntil-Date.now()-1800000)<5000), 'Manual timer change counts from the button press');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The sleep controls fit the phone');
   await page.screenshot({ path: 'output/playwright/quest-night-recovery.png', fullPage: true });
   await page.clock.setSystemTime(new Date(sleepUntil));
   await page.clock.runFor(1000);
-  check(await page.locator('iframe').count() === 0 && await page.locator('#cooldown').isVisible(), 'Sleep expiry removes the player and locks all videos');
-  check((await viewingState()).fullLockUntil === sleepUntil + 1800000, 'Sleep cutoff keeps the 30 minute lock');
+  check(await page.evaluate(() => window.testStopCalled && !document.querySelector('iframe')), 'Sleep expiry stops audio and removes the embedded player');
+  check(await page.locator('#cooldown').isHidden() && await page.locator('#viewingSetup').isVisible(), 'Sleep expiry does not lock the app');
+  check((await viewingState()).fullLockUntil === 0 && (await viewingState()).viewingUntil === 0, 'No extra lock or autoplay after sleep');
+  await page.locator('#viewingMinutes').selectOption('60');
+  await page.locator('#viewingForm button[type=submit]').click();
+  check(await page.locator('#natureList button').isVisible() && await page.locator('iframe').count() === 0, 'A new timer is available immediately and does not autoplay');
   check(dataApiCalls === 0, 'Night mode only uses saved recovery videos');
   console.log('PASS browser: evening cutoff during paused and preset playback, full lock across reload, and fresh setup after unlock');
 }

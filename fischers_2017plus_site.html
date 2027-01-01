@@ -882,18 +882,11 @@
       <p class="cooldown-time" id="lockRemaining">30:00</p>
       <p id="unlockTime"></p>
     </section>
-    <p class="quest-note" id="viewingNotice" role="status" hidden>設定した視聴時間が終了しました。</p>
+    <p class="quest-note" id="viewingNotice" role="status" tabindex="-1" hidden>設定した視聴時間が終了しました。</p>
     <section class="quest-summary" id="viewingSetup" aria-labelledby="viewingHeading" hidden>
       <h2 class="quest-heading" id="viewingHeading">今回の視聴時間</h2>
       <form class="timer-fields" id="viewingForm">
-        <select class="select viewing-minutes" id="viewingMinutes" aria-labelledby="viewingHeading" required>
-          <option value="15" selected>15分</option>
-          <option value="16">16分</option>
-          <option value="17">17分</option>
-          <option value="18">18分</option>
-          <option value="19">19分</option>
-          <option value="20">20分</option>
-        </select>
+        <select class="select viewing-minutes" id="viewingMinutes" aria-labelledby="viewingHeading" required></select>
         <button class="button accent" type="submit">決定</button>
         <button class="button secondary" id="cancelViewingChange" type="button" hidden>戻る</button>
       </form>
@@ -946,10 +939,11 @@
         <button class="button secondary" id="backToPresets" type="button" hidden>一覧に戻る</button>
         <button class="button secondary" id="toggleRecovery" type="button" aria-pressed="false" hidden>回復動画に登録</button>
       </div>
-      <div class="sleep-controls" id="sleepControls" role="group" aria-label="お休みタイマーを短縮" hidden>
-        <button class="button secondary" id="sleepFive" type="button">5分後に停止</button>
-        <button class="button secondary" id="sleepTen" type="button">10分後に停止</button>
-      </div>
+      <form class="sleep-controls" id="sleepControls" hidden>
+        <label for="sleepMinutes">自動停止</label>
+        <select class="select viewing-minutes" id="sleepMinutes" required></select>
+        <button class="button secondary" type="submit">今からセット</button>
+      </form>
       <form class="preset-timer" id="presetTimer" hidden>
         <div class="timer-fields" id="presetTimerFields">
           <label>集中（分） <input class="input" id="presetTimerMinutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="30" required></label>
@@ -1037,8 +1031,8 @@
     const AUTO_REFRESH_MS = 12 * 60 * 60 * 1000;
     const COOLDOWN_MS = 30 * 60 * 1000;
     const SELECTION_MS = 10 * 1000;
-    const MIN_VIEWING_MINUTES = 15;
-    const MAX_VIEWING_MINUTES = 20;
+    const VIEWING_MINUTES = [15, 16, 17, 18, 19, 20];
+    const SLEEP_MINUTES = [15, 30, 60, 120];
     const UNTIMED_AFTER = 20 * 60 + 30;
     const RECOVERY_AFTER = 22 * 60;
     const EVENING_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -1070,7 +1064,7 @@
     DEFAULT_RECOVERY_VIDEOS.set(NATURE_VIDEO.id, NATURE_VIDEO);
     const els = Object.fromEntries([
       'naturePanel','natureHeading','natureList','watchNaturePanel','watchNatureList','watchPresetHead',
-      'viewingHeading','recoverySettings','recoveryOptions','recoveryCount','recoveryEmpty','toggleRecovery','watchPresetHeading','sleepControls','sleepFive','sleepTen',
+      'viewingHeading','recoverySettings','recoveryOptions','recoveryCount','recoveryEmpty','toggleRecovery','watchPresetHeading','sleepControls','sleepMinutes',
       'app','planning','queueCount','totalDuration','finishTime','startQuest','queueNote',
       'retryDurations','questList','catalog','setup','apiKey','saveKey','refresh','query',
       'yearFrom','yearTo','libraryFilter','grid','empty','errorBox','candidateCount','refreshCandidates',
@@ -1095,6 +1089,9 @@
     let recoveryHours = isRecoveryTime();
     let quest = readQuest();
     let editingViewingTime = false;
+    let showingSleepOptions = null;
+    let sleepAlarm = 0;
+    let sleepAlarmAt = 0;
     let focusSchedule = readFocusSchedule();
     let restApplied = false;
     let selectionMessage = '';
@@ -1128,7 +1125,7 @@
     }
     function emptyQuest() {
       return { phase: 'planning', items: [], index: 0, checkpoint: 0, lockedUntil: 0, fullLockUntil: 0, selectionUntil: 0, presetMode: false,
-        selectionUntimed: false, viewingMinutes: 0, viewingUntil: 0 };
+        selectionUntimed: false, viewingMinutes: 0, viewingUntil: 0, sleepMode: false };
     }
     function readQuest() {
       try {
@@ -1138,13 +1135,17 @@
         const lock = Math.max(Number(localStorage.getItem(LOCK_KEY)) || 0, Number(data?.lockedUntil) || 0, fullLockUntil);
         const lockedUntil = lock > now ? lock : 0;
         if (fullLockUntil > now) return { ...emptyQuest(), phase: 'locked', lockedUntil, fullLockUntil };
-        // Keep any running deadline from before the change, but only accept new budgets of 15–20 minutes.
+        // The same absolute deadline survives a reload, including after midnight.
         const savedMinutes = data?.viewingMinutes;
-        const viewingUntil = Number.isInteger(savedMinutes) && savedMinutes >= 10 && savedMinutes <= MAX_VIEWING_MINUTES
+        const sleepMode = data?.sleepMode === true;
+        const valid = validViewingMinutes(savedMinutes, sleepMode);
+        const legacy = Number.isInteger(savedMinutes) && savedMinutes >= 10 && savedMinutes <= 20;
+        const viewingUntil = (valid || legacy)
           && Number.isFinite(data.viewingUntil) && data.viewingUntil > 0 ? data.viewingUntil : 0;
-        const viewingMinutes = viewingUntil || validViewingMinutes(savedMinutes) ? savedMinutes : 0;
+        const viewingMinutes = viewingUntil || (valid && (!sleepMode || isRecoveryTime(now))) ? savedMinutes : 0;
+        const timing = { viewingMinutes, viewingUntil, sleepMode: sleepMode && Boolean(viewingMinutes) };
         if (data?.channel && data.channel !== 'fischers') {
-          return { ...emptyQuest(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil, viewingMinutes, viewingUntil };
+          return { ...emptyQuest(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil, ...timing };
         }
         const items = (Array.isArray(data?.items) ? data.items : [])
           .filter(v => v && /^[A-Za-z0-9_-]{11}$/.test(v.id) && typeof v.title === 'string')
@@ -1154,16 +1155,16 @@
           && Number.isInteger(data.index) && data.index >= 0 && data.index < items.length;
         const presetMode = Boolean(running && data.presetMode === true && items.length === 1
           && (PRESET_VIDEOS.has(items[0].id) || recoveryVideos.has(items[0].id)));
-        if (lockedUntil && !presetMode) return { ...emptyQuest(), phase: 'locked', lockedUntil, viewingMinutes, viewingUntil };
+        if (lockedUntil && !presetMode) return { ...emptyQuest(), phase: 'locked', lockedUntil, ...timing };
         if (!data) return emptyQuest();
-        if (data.phase === 'locked') return { ...emptyQuest(), viewingMinutes, viewingUntil };
+        if (data.phase === 'locked') return { ...emptyQuest(), ...timing };
         if (data.phase === 'waiting' && ready) {
           // Keep a queue saved by the old evening interval, without autoplay.
           return { ...emptyQuest(), phase: 'running', items, viewingMinutes };
         }
         const selectionUntil = Number(data.selectionUntil);
         return { ...emptyQuest(), items, phase: running ? 'running' : 'planning', lockedUntil,
-          presetMode, viewingMinutes, viewingUntil,
+          presetMode, ...timing,
           selectionUntimed: !running && data.selectionUntimed === true,
           selectionUntil: !running && Number.isFinite(selectionUntil) && selectionUntil > 0 ? selectionUntil : 0,
           index: running ? data.index : 0, checkpoint: running ? Math.max(0, Math.min(Number(data.checkpoint) || 0, items[data.index].durationSeconds)) : 0 };
@@ -1421,8 +1422,15 @@
       if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
       return parts.map(part => String(part).padStart(2, '0')).join(':');
     }
-    function validViewingMinutes(minutes) {
-      return Number.isInteger(minutes) && minutes >= MIN_VIEWING_MINUTES && minutes <= MAX_VIEWING_MINUTES;
+    function validViewingMinutes(minutes, sleep = isRecoveryTime()) {
+      return (sleep ? SLEEP_MINUTES : VIEWING_MINUTES).includes(minutes);
+    }
+    function minuteOptions(choices) {
+      return choices.map(minutes => '<option value="' + minutes + '">' + minutes + '分</option>').join('');
+    }
+    function currentTimer(source = quest) {
+      const { viewingMinutes, viewingUntil, sleepMode } = source;
+      return { viewingMinutes, viewingUntil, sleepMode };
     }
     function isFullLockActive() {
       return quest.fullLockUntil > Date.now();
@@ -1431,8 +1439,8 @@
       const [hour, minute] = EVENING_CLOCK.format(timestamp).split(':').map(Number);
       return hour * 60 + minute;
     }
-    function isRecoveryTime() {
-      return tokyoMinutes() >= RECOVERY_AFTER;
+    function isRecoveryTime(timestamp = Date.now()) {
+      return tokyoMinutes(timestamp) >= RECOVERY_AFTER;
     }
     function readRecoveryVideos() {
       const saved = new Map(DEFAULT_RECOVERY_VIDEOS);
@@ -1496,6 +1504,7 @@
       els.natureList.innerHTML = nature ? presetButton(NATURE_VIDEO) : '';
       els.presetHead.hidden = els.watchPresetHead.hidden = nature && !videos.length;
       els.viewingHeading.textContent = night ? 'お休みタイマー' : '今回の視聴時間';
+      els.changeViewingTime.textContent = night ? 'お休みタイマーを変更' : '視聴時間を変更';
       els.presetHeading.textContent = els.watchPresetHeading.textContent = heading;
       els.presetList.innerHTML = videos.map(video => presetButton(video)).join('');
       els.recoveryEmpty.hidden = !night || recoveryVideos.size > 0;
@@ -1522,34 +1531,46 @@
           els.watchPresetList.innerHTML = videos.map(v => presetButton(v, video.id)).join('');
         }
       }
-      els.sleepControls.hidden = !night || !running || !quest.viewingUntil;
+      els.sleepControls.hidden = !quest.sleepMode || !isPresetPlayback() || !quest.viewingUntil;
+      if (!els.sleepControls.hidden) els.sleepMinutes.value = String(SLEEP_MINUTES.includes(quest.viewingMinutes) ? quest.viewingMinutes : SLEEP_MINUTES[0]);
     }
     function canChangeViewingTime() {
-      return (!isRecoveryTime() || recoveryVideos.size > 0) && validViewingMinutes(quest.viewingMinutes) && !quest.viewingUntil
+      return (!isRecoveryTime() || recoveryVideos.size > 0) && quest.sleepMode === isRecoveryTime()
+        && validViewingMinutes(quest.viewingMinutes) && !quest.viewingUntil
         && !playbackOpened && !isFullLockActive() && !isRestDue();
     }
     function needsViewingTime() {
       if (isRecoveryTime() && !recoveryVideos.size && quest.phase !== 'running') return false;
       if (editingViewingTime && canChangeViewingTime()) return true;
-      return !isFullLockActive() && !quest.viewingMinutes && tokyoMinutes() >= 19 * 60
+      return !isFullLockActive() && (!quest.viewingMinutes || (isRecoveryTime() && !quest.sleepMode)) && tokyoMinutes() >= 19 * 60
         && (quest.phase !== 'running' || !playbackOpened);
     }
     function renderViewingRemaining() {
+      scheduleSleepStop();
       els.viewingRemaining.hidden = !quest.viewingUntil;
       if (quest.viewingUntil) {
-        els.viewingRemaining.textContent = (isRecoveryTime() ? 'お休みタイマー 残り ' : '視聴 残り ') + timerText(quest.viewingUntil);
-        const remaining = quest.viewingUntil - Date.now();
-        els.sleepFive.disabled = remaining <= 5 * 60000;
-        els.sleepTen.disabled = remaining <= 10 * 60000;
+        els.viewingRemaining.textContent = (quest.sleepMode ? 'お休みタイマー 残り ' : '視聴 残り ') + timerText(quest.viewingUntil);
       }
     }
-    function shortenSleepTimer(minutes) {
-      if (!isRecoveryTime() || !isPresetPlayback() || isRestDue() || ![5, 10].includes(minutes)) return false;
-      const until = Date.now() + minutes * 60000;
-      if (!quest.viewingUntil || until >= quest.viewingUntil) return false;
+    function scheduleSleepStop() {
+      // One alarm for the exact cutoff; tick() also checks on return from a suspended WebView.
+      const deadline = quest.sleepMode ? quest.viewingUntil : 0;
+      if (sleepAlarmAt === deadline) return;
+      window.clearTimeout(sleepAlarm);
+      sleepAlarmAt = deadline;
+      if (!deadline) return;
+      sleepAlarm = window.setTimeout(() => {
+        sleepAlarmAt = 0;
+        if (!finishViewingIfDue()) scheduleSleepStop();
+      }, Math.max(0, deadline - Date.now()));
+    }
+    function setSleepTimer(minutes) {
+      if (finishViewingIfDue() || !quest.sleepMode || !isPresetPlayback() || isRestDue()
+        || !quest.viewingUntil || !validViewingMinutes(minutes, true)) return false;
       const previous = quest;
-      quest = { ...quest, viewingUntil: until };
+      quest = { ...quest, viewingMinutes: minutes, viewingUntil: Date.now() + minutes * 60000 };
       if (!saveQuest()) { quest = previous; return false; }
+      els.sleepMinutes.value = String(minutes);
       renderViewingRemaining();
       return true;
     }
@@ -1573,7 +1594,7 @@
       if (!needsViewingTime() || isRestDue() || !validViewingMinutes(minutes)) return false;
       const previous = quest;
       const selection = editingViewingTime ? {} : { selectionUntil: 0, selectionUntimed: false };
-      quest = { ...quest, ...selection, viewingMinutes: minutes };
+      quest = { ...quest, ...selection, viewingMinutes: minutes, sleepMode: isRecoveryTime() };
       if (!saveQuest()) { quest = previous; return false; }
       els.viewingNotice.hidden = true;
       closeViewingTimeEditor();
@@ -1590,7 +1611,7 @@
       }
     }
     function setPresetTimer(focusMinutes, restMinutes) {
-      if (isRecoveryTime() || !isPresetPlayback() || focusSchedule || isRestDue()
+      if (isRecoveryTime() || quest.sleepMode || !isPresetPlayback() || focusSchedule || isRestDue()
         || ![focusMinutes, restMinutes].every(minutes => Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440)) return false;
       const focusAt = Date.now() + focusMinutes * 60000;
       if (!saveFocusSchedule({ focusAt, restAt: focusAt + restMinutes * 60000 })) return false;
@@ -1669,7 +1690,12 @@
       const night = isRecoveryTime();
       renderRecoveryControls();
       renderCooldown();
-      if (needsTime && els.viewingSetup.hidden) els.viewingMinutes.value = String(editingViewingTime ? quest.viewingMinutes : MIN_VIEWING_MINUTES);
+      if (needsTime && (els.viewingSetup.hidden || showingSleepOptions !== night)) {
+        const choices = night ? SLEEP_MINUTES : VIEWING_MINUTES;
+        els.viewingMinutes.innerHTML = minuteOptions(choices);
+        els.viewingMinutes.value = String(editingViewingTime ? quest.viewingMinutes : choices[0]);
+        showingSleepOptions = night;
+      }
       els.viewingSetup.hidden = !needsTime;
       els.cancelViewingChange.hidden = !editingViewingTime;
       els.planning.hidden = night || needsTime || quest.phase !== 'planning';
@@ -1678,7 +1704,7 @@
       renderViewingRemaining();
       els.backToPresets.hidden = !watchingPreset;
       els.watchPresets.hidden = !watchingPreset || (night && recoveryVideos.size <= 1);
-      els.presetTimer.hidden = night || !watchingPreset;
+      els.presetTimer.hidden = night || quest.sleepMode || !watchingPreset;
       if (watchingPreset) renderPresetTimer();
       els.nextVideo.hidden = quest.phase !== 'running' || quest.index + 1 >= quest.items.length;
       els.endQuest.hidden = !canEndQuest();
@@ -1748,10 +1774,8 @@
     function backToPresets() {
       if (finishViewingIfDue() || isRestDue() || quest.phase !== 'running' || !quest.presetMode) return false;
       const previousQuest = quest;
-      const { viewingMinutes, viewingUntil } = previousQuest;
-      quest = previousQuest.lockedUntil > Date.now()
-        ? { ...emptyQuest(), phase: 'locked', lockedUntil: previousQuest.lockedUntil, viewingMinutes, viewingUntil }
-        : { ...emptyQuest(), viewingMinutes, viewingUntil };
+      const lockedUntil = previousQuest.lockedUntil > Date.now() ? previousQuest.lockedUntil : 0;
+      quest = { ...emptyQuest(), ...currentTimer(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil };
       if (!saveQuest()) { quest = previousQuest; return false; }
       if (focusSchedule) saveFocusSchedule(null);
       destroyPlayer();
@@ -1768,13 +1792,14 @@
       return true;
     }
     function startPlayback(items, presetMode = false) {
+      enforceRecoveryHours();
       if (isRecoveryTime() && (!presetMode || items.length !== 1 || !recoveryVideos.has(items[0]?.id))) return false;
       if (finishViewingIfDue() || isFullLockActive() || isRestDue() || needsViewingTime() || !items.length || items.some(v => !v.durationSeconds)) return false;
       const previousQuest = quest;
       const lockedUntil = presetMode ? previousQuest.lockedUntil : 0;
-      const { viewingMinutes } = previousQuest;
+      const { viewingMinutes, sleepMode } = previousQuest;
       const viewingUntil = previousQuest.viewingUntil || (viewingMinutes ? Date.now() + viewingMinutes * 60000 : 0);
-      quest = { ...emptyQuest(), phase: 'running', items, presetMode, lockedUntil, viewingMinutes, viewingUntil };
+      quest = { ...emptyQuest(), phase: 'running', items, presetMode, lockedUntil, viewingMinutes, viewingUntil, sleepMode };
       if (!saveQuest()) { quest = previousQuest; return false; }
       playbackOpened = true;
       showError('');
@@ -1967,6 +1992,9 @@
     function destroyPlayer() {
       playerGeneration++;
       if (player) { try { player.destroy(); } catch {} }
+      // A WebView may still have the embedded frame if the player API failed during teardown.
+      const frame = document.getElementById('playerMount');
+      if (frame?.tagName === 'IFRAME') frame.remove();
       player = null;
       playerReady = false;
       hasPlayed = false;
@@ -1977,7 +2005,7 @@
         els.watchArea.querySelector('.player-panel').appendChild(mount);
       }
     }
-    function closePlayback(lockedUntil, fullLockUntil = 0) {
+    function closePlayback(lockedUntil, fullLockUntil = 0, sleepExpired = false) {
       const now = Date.now();
       quest = emptyQuest();
       if (lockedUntil > now) {
@@ -1988,6 +2016,9 @@
         } catch {}
       }
       saveQuest();
+      if (sleepExpired) {
+        try { player?.stopVideo?.(); } catch {}
+      }
       destroyPlayer();
       resetPlayerControls();
       showError('');
@@ -1997,8 +2028,9 @@
         selectionMessage = '';
         render();
         if (!els.viewingSetup.hidden) els.viewingMinutes.focus();
+        else if (sleepExpired) els.viewingNotice.focus();
         else els.startQuest.focus();
-        scheduleAutoFetch();
+        if (!sleepExpired) scheduleAutoFetch();
       }
     }
     function beginCooldown() {
@@ -2007,10 +2039,13 @@
     }
     function finishViewingIfDue() {
       if (!quest.viewingUntil || Date.now() < quest.viewingUntil) return false;
-      const fullLockUntil = quest.viewingUntil + COOLDOWN_MS;
+      // The sleep timer shuts down playback; only an ordinary viewing budget starts a lock.
+      const sleep = quest.sleepMode || isRecoveryTime(quest.viewingUntil);
+      const fullLockUntil = sleep ? 0 : quest.viewingUntil + COOLDOWN_MS;
       if (quest.presetMode && focusSchedule && !isRestDue()) saveFocusSchedule(null);
+      els.viewingNotice.textContent = sleep ? 'お休みタイマーで再生を停止しました。' : '設定した視聴時間が終了しました。';
       els.viewingNotice.hidden = false;
-      closePlayback(Math.max(quest.lockedUntil, fullLockUntil), fullLockUntil);
+      closePlayback(Math.max(quest.lockedUntil, fullLockUntil), fullLockUntil, sleep);
       return true;
     }
     function enforceRecoveryHours() {
@@ -2020,21 +2055,25 @@
       const watching = quest.phase === 'running';
       const current = watching && quest.items[quest.index];
       const allowed = current && recoveryVideos.has(current.id) && quest.viewingUntil;
-      const stopOrTrim = night && (watching ? !allowed || !quest.presetMode
-        : quest.phase === 'planning' && (hasSelection() || quest.items.length > 0));
+      const stopOrTrim = night && (watching ? !allowed || !quest.presetMode || !quest.sleepMode
+        : (quest.phase === 'planning' && (hasSelection() || quest.items.length > 0))
+          || (!quest.sleepMode && quest.viewingMinutes && !quest.fullLockUntil));
       if (!changed && !stopOrTrim) return;
       if (stopOrTrim) {
-        // Discard the daytime queue, never the deadline that is already counting down.
+        // Keep a permitted video playing at 22:00, but let the user set a new sleep deadline.
         if (allowed) {
-          quest = { ...quest, items: [current], index: 0, presetMode: true };
+          quest = { ...quest, items: [current], index: 0, presetMode: true, sleepMode: true };
         } else {
-          const { lockedUntil, viewingMinutes, viewingUntil } = quest;
-          quest = { ...emptyQuest(), phase: lockedUntil > Date.now() ? 'locked' : 'planning', lockedUntil, viewingMinutes, viewingUntil };
+          const lockedUntil = quest.lockedUntil > Date.now() ? quest.lockedUntil : 0;
+          quest = { ...emptyQuest(), phase: lockedUntil ? 'locked' : 'planning', lockedUntil };
           if (watching) {
             destroyPlayer();
             resetPlayerControls();
           }
         }
+        saveQuest();
+      } else if (!night && quest.sleepMode && !quest.viewingUntil) {
+        quest = { ...quest, viewingMinutes: 0, sleepMode: false };
         saveQuest();
       }
       renderPhase();
@@ -2061,7 +2100,7 @@
         if (Date.now() >= quest.lockedUntil) {
           const wasLocked = quest.phase === 'locked';
           const presetInAnotherTab = wasLocked && readQuest().presetMode;
-          if (wasLocked) quest = { ...emptyQuest(), viewingMinutes: quest.viewingMinutes, viewingUntil: quest.viewingUntil };
+          if (wasLocked) quest = { ...emptyQuest(), ...currentTimer() };
           else quest.lockedUntil = 0;
           if (!presetInAnotherTab) saveQuest();
           try {
@@ -2404,8 +2443,10 @@
       const id = quest.items[quest.index].id;
       setRecoveryVideo(id, !recoveryVideos.has(id));
     });
-    els.sleepFive.addEventListener('click', () => shortenSleepTimer(5));
-    els.sleepTen.addEventListener('click', () => shortenSleepTimer(10));
+    els.sleepControls.addEventListener('submit', event => {
+      event.preventDefault();
+      setSleepTimer(Number(els.sleepMinutes.value));
+    });
     els.presetTimer.addEventListener('submit', event => {
       event.preventDefault();
       setPresetTimer(Number(els.presetTimerMinutes.value), Number(els.presetRestMinutes.value));
@@ -2450,22 +2491,29 @@
       }
       if (event.key !== QUEST_KEY && event.key !== LOCK_KEY && event.key !== FULL_LOCK_KEY) return;
       const next = readQuest();
-      if (next.viewingUntil && (!quest.viewingUntil || next.viewingUntil < quest.viewingUntil)) {
-        quest.viewingMinutes = next.viewingMinutes;
-        quest.viewingUntil = next.viewingUntil;
+      if (next.viewingUntil && (!quest.viewingUntil || next.viewingUntil < quest.viewingUntil
+        || (next.sleepMode && (!quest.sleepMode || next.viewingUntil !== quest.viewingUntil)))) {
+        Object.assign(quest, currentTimer(next));
         if (finishViewingIfDue()) return;
         renderViewingRemaining();
+        if (quest.sleepMode) renderRecoveryControls();
       }
       if (next.fullLockUntil) {
         quest = next;
         destroyPlayer();
         resetPlayerControls();
         renderPhase();
+      } else if (quest.sleepMode && quest.viewingUntil && !next.viewingUntil && next.phase !== 'running') {
+        quest = next;
+        destroyPlayer();
+        resetPlayerControls();
+        renderPhase();
+        if (quest.phase === 'planning') render();
       } else if (next.lockedUntil && isPresetPlayback()) {
         quest.lockedUntil = Math.max(quest.lockedUntil, next.lockedUntil);
         renderCooldown();
       } else if (next.lockedUntil) {
-        quest = { ...emptyQuest(), phase: 'locked', lockedUntil: next.lockedUntil, viewingMinutes: next.viewingMinutes, viewingUntil: next.viewingUntil };
+        quest = { ...emptyQuest(), phase: 'locked', lockedUntil: next.lockedUntil, ...currentTimer(next) };
         destroyPlayer();
         renderPhase();
       } else if (quest.phase === 'planning' && next.phase === 'running' && !next.presetMode) {
@@ -2480,6 +2528,7 @@
       enforceRecoveryHours();
     });
     document.addEventListener('visibilitychange', tick);
+    els.sleepMinutes.innerHTML = minuteOptions(SLEEP_MINUTES);
     els.yearFrom.value = '';
     renderRest(0);
     restoreCache();
