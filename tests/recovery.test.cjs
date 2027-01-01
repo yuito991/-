@@ -9,16 +9,18 @@ const sample = { ...fixtures[0], durationSeconds: 1800 };
 
 const defaults = ["EE3av9uzrZs","v9a5bsC8uJk","d6ySodraX_I","M7oMvlnjN98","MYiTg539l_c","8fV4_iu2q3s","Lsvmd7Kys3k","4mQ8pKTBbmA","Q76v8IMsmf0","-Rf1wE_mmNI","1s_29igEqcs","ETAbAOo6IXA"];
 const nature = 'uva9CMtXc7Y';
-const registered = [...defaults, nature];
+const piano = 'SbEoiPwADM4';
+const registered = [...defaults, nature, piano];
 const key = 'fischersRecoveryVideosV1';
 const fresh = boot(new Map(), night);
-assert.deepEqual(fresh.get('[...recoveryVideos.keys()]'), registered, 'Keep the original twelve videos and one nature video');
-assert.deepEqual(fresh.get('[...recoveryVideos.values()].map(video=>video.durationSeconds)'), [463,317,432,575,651,360,344,1777,496,730,1003,780,7200]);
+assert.deepEqual(fresh.get('[...recoveryVideos.keys()]'), registered, 'Keep the twelve recovery videos and two nature entries');
+assert.deepEqual(fresh.get('[...recoveryVideos.values()].map(video=>video.durationSeconds)'), [463,317,432,575,651,360,344,1777,496,730,1003,780,7200,4482]);
 assert.equal(fresh.nodes.get('viewingSetup').hidden, false);
 fresh.run('resumeQuest=()=>{};setViewingTime(15)');
 assert.equal(fresh.nodes.get('naturePanel').hidden, false);
 assert.match(fresh.nodes.get('natureList').innerHTML, /uva9CMtXc7Y/);
-assert.doesNotMatch(fresh.nodes.get('presetList').innerHTML, /uva9CMtXc7Y/, 'The nature video is not duplicated among the other videos');
+assert.match(fresh.nodes.get('natureList').innerHTML, /SbEoiPwADM4/);
+assert.doesNotMatch(fresh.nodes.get('presetList').innerHTML, /uva9CMtXc7Y|SbEoiPwADM4/, 'Nature videos are not duplicated in the regular list');
 assert.equal(fresh.nodes.get('recoveryEmpty').hidden, true);
 assert.equal(fresh.run('playPreset("' + work + '")'), false);
 for (const id of registered) {
@@ -39,6 +41,11 @@ assert.equal(edited.get('recoveryVideos.has("' + defaults[0] + '")'), false, 'Re
 assert.equal(edited.run('setRecoveryVideo("' + defaults[0] + '",true)'), true, 'A removed default can be registered again');
 assert.deepEqual(boot(new Map(edited.saved), night).get('[...recoveryVideos.keys()]'), [...registered, sample.id]);
 assert.equal(edited.run('setRecoveryVideo("' + nature + '",false)'), true);
+const oneLeft = boot(new Map(edited.saved), night);
+assert.equal(oneLeft.nodes.get('naturePanel').hidden, false, 'The second nature video can be selected separately');
+assert.doesNotMatch(oneLeft.nodes.get('natureList').innerHTML, /uva9CMtXc7Y/);
+assert.match(oneLeft.nodes.get('natureList').innerHTML, /SbEoiPwADM4/);
+assert.equal(edited.run('setRecoveryVideo("' + piano + '",false)'), true);
 assert.equal(boot(new Map(edited.saved), night).nodes.get('naturePanel').hidden, true, 'No empty nature heading when deselected');
 const onlyNature = boot(new Map([[key, JSON.stringify({ added: [], removed: defaults })]]), night);
 onlyNature.run('resumeQuest=()=>{};setViewingTime(15)');

@@ -7,7 +7,7 @@ for (const minutes of [15, 30, 60, 120]) {
   app.run('resumeQuest=()=>{}');
   assert.equal(app.run('setViewingTime(' + minutes + ')'), true);
   assert.equal(app.get('quest.viewingUntil'), 0, 'Time setup is not playback');
-  assert.equal(app.run('playPreset(NATURE_VIDEO.id)'), true);
+  assert.equal(app.run('playPreset("uva9CMtXc7Y")'), true);
   assert.equal(app.get('quest.sleepMode'), true);
   assert.equal(app.get('quest.viewingUntil-Date.now()'), minutes * 60000);
   app.run('player={stopVideo(){window.stopped=true},destroy(){window.closed=true}}');
@@ -41,10 +41,10 @@ assert.equal(morning.get('quest.viewingMinutes'), 0, 'Unused sleep settings do n
 assert.equal(morning.get('quest.sleepMode'), false);
 assert.equal(morning.nodes.get('viewingSetup').hidden, true);
 const across = boot(new Map(), night);
-across.run('resumeQuest=()=>{};setViewingTime(120);playPreset(NATURE_VIDEO.id)');
+across.run('resumeQuest=()=>{};setViewingTime(120);playPreset("uva9CMtXc7Y")');
 const originalDeadline = across.get('quest.viewingUntil');
 across.advance(3600000);
-across.run('tick();backToPresets();playPreset(NATURE_VIDEO.id)');
+across.run('tick();backToPresets();playPreset("SbEoiPwADM4")');
 assert.equal(across.get('quest.viewingUntil'), originalDeadline, 'One hour of progress cannot be reset by returning to the list');
 assert.equal(across.run('setSleepTimer(15)'), true);
 assert.equal(across.get('quest.viewingUntil-Date.now()'), 900000);

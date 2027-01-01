@@ -2,6 +2,7 @@ async page => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const first = 'aaaaaaaaaaa';
   const nature = 'uva9CMtXc7Y';
+  const piano = 'SbEoiPwADM4';
   const second = 'bbbbbbbbbbb';
   const approved = ["EE3av9uzrZs","v9a5bsC8uJk","d6ySodraX_I","M7oMvlnjN98","MYiTg539l_c","8fV4_iu2q3s","Lsvmd7Kys3k","4mQ8pKTBbmA","Q76v8IMsmf0","-Rf1wE_mmNI","1s_29igEqcs","ETAbAOo6IXA"];
   const secondPreset = 'ZNWfZclu72c';
@@ -36,7 +37,7 @@ async page => {
         getCurrentTime(){return this.state===1?Math.min(this.getDuration(),(Date.now()-this.start)/1000):this.pos;}
         pauseVideo(){this.pos=this.getCurrentTime();this.state=2;clearTimeout(this.timer);this.events.onStateChange({data:2});}
         getPlayerState(){return this.state;}
-        getDuration(){return {'${first}':583,'${second}':779,'${secondPreset}':779,'${workVideo}':5403,'${milestoneLive}':9990,'${movingLive}':7693,'${approved[6]}':344,'${nature}':7200}[this.id];}
+        getDuration(){return {'${first}':583,'${second}':779,'${secondPreset}':779,'${workVideo}':5403,'${milestoneLive}':9990,'${movingLive}':7693,'${approved[6]}':344,'${nature}':7200,'${piano}':4482}[this.id];}
         seekTo(value){this.pos=value;if(this.state===1)this.playVideo();}
         stopVideo(){clearTimeout(this.timer);this.state=0;window.testStopCalled=true;}
         destroy(){clearTimeout(this.timer);this.frame.remove();}
@@ -219,7 +220,7 @@ async page => {
   await page.locator('#viewingForm button[type=submit]').click();
   await page.locator('#recoverySettings summary').click();
   await page.locator('#recoveryOptions input').first().waitFor();
-  check(await page.locator('#recoveryOptions input:checked').count() === 13, 'The twelve recovery videos and the nature video are enabled initially');
+  check(await page.locator('#recoveryOptions input:checked').count() === 14, 'The twelve recovery videos and both nature entries are enabled initially');
   check(await page.locator('#naturePanel').isHidden(), 'Nature does not change the daytime choices');
   await page.locator('#recoveryOptions [data-recovery="' + workVideo + '"]').check();
   await page.locator('#presetList [data-select="' + secondPreset + '"]').click();
@@ -235,13 +236,20 @@ async page => {
   check(choices.join(',') === [...approved, workVideo].join(',') && await page.locator('#recoverySettings').isHidden(), 'At night only the twelve requested videos and a manual addition remain');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The full recovery list fits on mobile');
   await page.screenshot({ path: 'output/playwright/recovery-list-mobile.png', fullPage: true });
-  check(await page.locator('#natureHeading').innerText() === '自然音' && await page.locator('#natureList button:visible').count() === 1, 'Nature has a separate heading and a single video');
+  const natureIds = await page.locator('#natureList button:visible').evaluateAll(buttons => buttons.map(b => b.dataset.select));
+  check(await page.locator('#natureHeading').innerText() === '自然音' && natureIds.join(',') === [nature, piano].join(','), 'Both nature videos are grouped separately and in order');
   await page.locator('#natureList [data-select="' + nature + '"]').click();
   await page.locator('#pauseQuest').waitFor();
   check((await viewingState()).items[0].id === nature && (await viewingState()).items[0].durationSeconds === 7200, 'The supplied two-hour video opens from the nature group');
   const originalDeadline = (await viewingState()).viewingUntil;
   check(await page.evaluate(() => quest.sleepMode && Math.abs(quest.viewingUntil-Date.now()-7200000)<5000), 'The two-hour timer is independent of the evening limit');
   check(await page.locator('#watchNatureList [data-select="' + nature + '"]').isDisabled(), 'Currently playing nature video is marked');
+  await page.locator('#watchNatureList [data-select="' + piano + '"]').click();
+  await page.locator('#pauseQuest').waitFor();
+  const switched = await viewingState();
+  check(switched.items[0].id === piano && switched.items[0].durationSeconds === 4482, 'The YouTube Music link opens as the second nature entry');
+  check(switched.viewingUntil === originalDeadline && await page.locator('iframe').count() === 1, 'Switching nature videos keeps one player and the original sleep timer');
+  check(await page.locator('#watchNatureList [data-select="' + piano + '"]').isDisabled(), 'The second nature entry is marked during playback');
   await page.locator('#watchPresetList [data-select="' + approved[6] + '"]').click();
   await page.locator('#pauseQuest').waitFor();
   check((await viewingState()).items[0].id === approved[6], 'The second URL in the joined pair opens independently');
@@ -265,7 +273,7 @@ async page => {
   check((await viewingState()).fullLockUntil === 0 && (await viewingState()).viewingUntil === 0, 'No extra lock or autoplay after sleep');
   await page.locator('#viewingMinutes').selectOption('60');
   await page.locator('#viewingForm button[type=submit]').click();
-  check(await page.locator('#natureList button').isVisible() && await page.locator('iframe').count() === 0, 'A new timer is available immediately and does not autoplay');
+  check(await page.locator('#natureList button:visible').count() === 2 && await page.locator('iframe').count() === 0, 'A new timer shows both nature videos without autoplay');
   check(dataApiCalls === 0, 'Night mode only uses saved recovery videos');
   console.log('PASS browser: evening cutoff during paused and preset playback, full lock across reload, and fresh setup after unlock');
 }

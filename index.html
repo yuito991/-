@@ -1058,10 +1058,11 @@
       ['1s_29igEqcs', 'カフェで全メニュー食べきるまで帰れませんwww', 1003],
       ['ETAbAOo6IXA', 'ユーチューバーオールスターでコスプレして渋谷出没したらヤバかったw', 780]
     ].map(([id, title, durationSeconds]) => [id, recoveryEntry({ id, title, durationSeconds })]));
-    const NATURE_VIDEO = recoveryEntry({
-      id: 'uva9CMtXc7Y', title: '【焚き火/睡眠】焚き火の音×水の音「心地よく眠れる音」｜睡眠導入・リラックス・勉強｜自然音/ASMR', durationSeconds: 7200
-    });
-    DEFAULT_RECOVERY_VIDEOS.set(NATURE_VIDEO.id, NATURE_VIDEO);
+    const NATURE_VIDEOS = new Map([
+      ['uva9CMtXc7Y', '【焚き火/睡眠】焚き火の音×水の音「心地よく眠れる音」｜睡眠導入・リラックス・勉強｜自然音/ASMR', 7200],
+      ['SbEoiPwADM4', '東京ディズニーシーの夜景で眠る～おやすみディズニー～【睡眠用BGM,途中広告なし】 Disney Deep Sleep  Piano Collection Covered by kno', 4482]
+    ].map(([id, title, durationSeconds]) => [id, recoveryEntry({ id, title, durationSeconds })]));
+    for (const [id, video] of NATURE_VIDEOS) DEFAULT_RECOVERY_VIDEOS.set(id, video);
     const els = Object.fromEntries([
       'naturePanel','natureHeading','natureList','watchNaturePanel','watchNatureList','watchPresetHead',
       'viewingHeading','recoverySettings','recoveryOptions','recoveryCount','recoveryEmpty','toggleRecovery','watchPresetHeading','sleepControls','sleepMinutes',
@@ -1497,12 +1498,12 @@
     }
     function renderRecoveryControls(updateOptions = true) {
       const night = isRecoveryTime();
-      const nature = night && recoveryVideos.has(NATURE_VIDEO.id);
-      const videos = [...(night ? recoveryVideos : PRESET_VIDEOS).values()].filter(video => video.id !== NATURE_VIDEO.id);
+      const nature = night ? [...NATURE_VIDEOS.values()].filter(video => recoveryVideos.has(video.id)) : [];
+      const videos = [...(night ? recoveryVideos : PRESET_VIDEOS).values()].filter(video => !NATURE_VIDEOS.has(video.id));
       const heading = night ? '回復動画' : '定番の動画';
-      els.naturePanel.hidden = els.watchNaturePanel.hidden = !nature;
-      els.natureList.innerHTML = nature ? presetButton(NATURE_VIDEO) : '';
-      els.presetHead.hidden = els.watchPresetHead.hidden = nature && !videos.length;
+      els.naturePanel.hidden = els.watchNaturePanel.hidden = !nature.length;
+      els.natureList.innerHTML = nature.map(video => presetButton(video)).join('');
+      els.presetHead.hidden = els.watchPresetHead.hidden = nature.length > 0 && !videos.length;
       els.viewingHeading.textContent = night ? 'お休みタイマー' : '今回の視聴時間';
       els.changeViewingTime.textContent = night ? 'お休みタイマーを変更' : '視聴時間を変更';
       els.presetHeading.textContent = els.watchPresetHeading.textContent = heading;
@@ -1517,7 +1518,7 @@
         els.recoveryOptions.innerHTML = [...recoveryChoices().values()].map(video =>
           '<label><input type="checkbox" data-recovery="' + escapeHtml(video.id) + '"'
           + (recoveryVideos.has(video.id) ? ' checked' : '') + '>'
-          + (video.id === NATURE_VIDEO.id ? '自然音：' : '') + escapeHtml(video.title) + '</label>').join('');
+          + (NATURE_VIDEOS.has(video.id) ? '自然音：' : '') + escapeHtml(video.title) + '</label>').join('');
       }
       const running = quest.phase === 'running';
       els.toggleRecovery.hidden = night || !running;
@@ -1527,7 +1528,7 @@
         els.toggleRecovery.setAttribute('aria-pressed', String(marked));
         els.toggleRecovery.textContent = marked ? '回復動画から外す' : '回復動画に登録';
         if (isPresetPlayback()) {
-          els.watchNatureList.innerHTML = nature ? presetButton(NATURE_VIDEO, video.id) : '';
+          els.watchNatureList.innerHTML = nature.map(v => presetButton(v, video.id)).join('');
           els.watchPresetList.innerHTML = videos.map(v => presetButton(v, video.id)).join('');
         }
       }
